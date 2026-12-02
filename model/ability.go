@@ -167,19 +167,45 @@ func GetChannelFiltered(group string, modelName string, retry int, filter func(*
 			return nil, err
 		}
 	}
-	priorities := make(map[int64]struct{})
+	if len(abilities) == 0 {
+		return nil, nil
+	}
+	ids := make([]int, 0, len(abilities))
 	for _, ability := range abilities {
+		ids = append(ids, ability.ChannelId)
+	}
+	channels, err := GetChannelsByIds(ids)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[int]*Channel, len(channels))
+	for _, channel := range channels {
+		byID[channel.Id] = channel
+	}
+	type candidate struct {
+		channel *Channel
+		weight  int
+	}
+	byPriority := make(map[int64][]candidate)
+	for _, ability := range abilities {
+		channel := byID[ability.ChannelId]
+		if channel == nil {
+			return nil, fmt.Errorf("channel %d: %w", ability.ChannelId, gorm.ErrRecordNotFound)
+		}
+		if filter != nil && !filter(channel) {
+			continue
+		}
 		priority := int64(0)
 		if ability.Priority != nil {
 			priority = *ability.Priority
 		}
-		priorities[priority] = struct{}{}
+		byPriority[priority] = append(byPriority[priority], candidate{channel, int(ability.Weight) + 10})
 	}
-	if len(priorities) == 0 {
+	if len(byPriority) == 0 {
 		return nil, nil
 	}
-	sortedPriorities := make([]int64, 0, len(priorities))
-	for priority := range priorities {
+	sortedPriorities := make([]int64, 0, len(byPriority))
+	for priority := range byPriority {
 		sortedPriorities = append(sortedPriorities, priority)
 	}
 	sort.Slice(sortedPriorities, func(i, j int) bool { return sortedPriorities[i] > sortedPriorities[j] })
@@ -189,34 +215,10 @@ func GetChannelFiltered(group string, modelName string, retry int, filter func(*
 	if retry >= len(sortedPriorities) {
 		retry = len(sortedPriorities) - 1
 	}
-	targetPriority := sortedPriorities[retry]
-
-	type candidate struct {
-		channel *Channel
-		weight  int
-	}
-	candidates := make([]candidate, 0, len(abilities))
+	candidates := byPriority[sortedPriorities[retry]]
 	totalWeight := 0
-	for _, ability := range abilities {
-		priority := int64(0)
-		if ability.Priority != nil {
-			priority = *ability.Priority
-		}
-		if priority != targetPriority {
-			continue
-		}
-		channel, err := GetChannelById(ability.ChannelId, true)
-		if err != nil {
-			return nil, err
-		}
-		if channel != nil && (filter == nil || filter(channel)) {
-			weight := int(ability.Weight) + 10
-			candidates = append(candidates, candidate{channel: channel, weight: weight})
-			totalWeight += weight
-		}
-	}
-	if len(candidates) == 0 || totalWeight <= 0 {
-		return nil, nil
+	for _, candidate := range candidates {
+		totalWeight += candidate.weight
 	}
 	weight := common.GetRandomInt(totalWeight)
 	for _, candidate := range candidates {

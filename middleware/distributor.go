@@ -80,14 +80,8 @@ func Distribute() func(c *gin.Context) {
 				return
 			}
 			if !service.ChannelSupportsRequestPath(channel, c.Request.URL.Path, modelRequest.Model) {
-				if channel.Type == constant.ChannelTypeAnthropic &&
-					channel.GetOtherSettings().ClaudeMessagesOnly &&
-					!dto.IsClaudeNativeRequestPath(c.Request.URL.Path) {
-					abortWithOpenAiMessage(c, http.StatusBadRequest, i18n.T(c, i18n.MsgDistributorClaudeMessagesOnly, map[string]any{
-						"Group": common.GetContextKeyString(c, constant.ContextKeyUsingGroup),
-						"Model": ratio_setting.BaseModelFromCompactVirtualModel(modelRequest.Model),
-						"Path":  c.Request.URL.Path,
-					}), types.ErrorCodeInvalidRequest)
+				if msg := claudeMessagesOnlyRejection(c, channel, modelRequest.Model); msg != "" {
+					abortWithOpenAiMessage(c, http.StatusBadRequest, msg, types.ErrorCodeInvalidRequest)
 					return
 				}
 				abortWithOpenAiMessage(c, http.StatusBadRequest, i18n.T(c, i18n.MsgDistributorChannelEndpointUnsupported, map[string]any{"Path": c.Request.URL.Path}), types.ErrorCodeInvalidRequest)
@@ -942,6 +936,18 @@ func isUpstreamBedrockAPIKeyMode(credentials map[string]any) bool {
 	return mode == "apikey" || mode == "api_key"
 }
 
+func claudeMessagesOnlyRejection(c *gin.Context, channel *model.Channel, modelName string) string {
+	if c.Request == nil || channel.Type != constant.ChannelTypeAnthropic ||
+		!channel.GetOtherSettings().ClaudeMessagesOnly || dto.IsClaudeNativeRequestPath(c.Request.URL.Path) {
+		return ""
+	}
+	return i18n.T(c, i18n.MsgDistributorClaudeMessagesOnly, map[string]any{
+		"Group": common.GetContextKeyString(c, constant.ContextKeyUsingGroup),
+		"Model": ratio_setting.BaseModelFromCompactVirtualModel(modelName),
+		"Path":  c.Request.URL.Path,
+	})
+}
+
 // SelectChannelForModel selects and initializes a channel without reading an
 // HTTP request body. It is used by protocols whose model arrives after the
 // initial HTTP handshake, such as Responses WebSocket v2.
@@ -949,7 +955,7 @@ func SelectChannelForModel(c *gin.Context, modelName string) (*model.Channel, *t
 	return SelectChannelForModelFiltered(c, modelName, nil)
 }
 
-func SelectChannelForModelFiltered(c *gin.Context, modelName string, filter func(*model.Channel) bool) (*model.Channel, *types.NewAPIError) {
+func SelectChannelForModelFiltered(c *gin.Context, modelName string, protocolFilter func(*model.Channel) bool) (*model.Channel, *types.NewAPIError) {
 	modelName = strings.TrimSpace(modelName)
 	if modelName == "" {
 		return nil, types.NewErrorWithStatusCode(
@@ -975,6 +981,10 @@ func SelectChannelForModelFiltered(c *gin.Context, modelName string, filter func
 		}
 	}
 
+	eligible := func(channel *model.Channel) bool {
+		return (c.Request == nil || service.ChannelSupportsRequestPath(channel, c.Request.URL.Path, modelName)) &&
+			(protocolFilter == nil || protocolFilter(channel))
+	}
 	var channel *model.Channel
 	if channelID, ok := common.GetContextKey(c, constant.ContextKeyTokenSpecificChannelId); ok {
 		id, err := strconv.Atoi(fmt.Sprint(channelID))
@@ -988,7 +998,10 @@ func SelectChannelForModelFiltered(c *gin.Context, modelName string, filter func
 		if channel.Status != common.ChannelStatusEnabled {
 			return nil, types.NewErrorWithStatusCode(errors.New("specific channel is disabled"), types.ErrorCodeGetChannelFailed, http.StatusForbidden, types.ErrOptionWithSkipRetry())
 		}
-		if filter != nil && !filter(channel) {
+		if !eligible(channel) {
+			if msg := claudeMessagesOnlyRejection(c, channel, modelName); msg != "" {
+				return nil, types.NewErrorWithStatusCode(errors.New(msg), types.ErrorCodeInvalidRequest, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
+			}
 			return nil, types.NewErrorWithStatusCode(errors.New("specific channel does not support the requested protocol"), types.ErrorCodeGetChannelFailed, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
 		}
 	} else {
@@ -997,7 +1010,7 @@ func SelectChannelForModelFiltered(c *gin.Context, modelName string, filter func
 		continuationChannelID := common.GetContextKeyInt(c, constant.ContextKeyResponsesWebSocketPreferredChannelId)
 		if continuationChannelID > 0 {
 			preferred, err := model.CacheGetChannel(continuationChannelID)
-			if err != nil || preferred == nil || preferred.Status != common.ChannelStatusEnabled || (filter != nil && !filter(preferred)) {
+			if err != nil || preferred == nil || preferred.Status != common.ChannelStatusEnabled || !eligible(preferred) {
 				return nil, types.NewErrorWithStatusCode(errors.New("Responses WebSocket continuation channel is unavailable"), types.ErrorCodeGetChannelFailed, http.StatusServiceUnavailable, types.ErrOptionWithSkipRetry())
 			}
 			if usingGroup == "auto" {
@@ -1020,7 +1033,7 @@ func SelectChannelForModelFiltered(c *gin.Context, modelName string, filter func
 		if channel == nil {
 			if preferredChannelID, found := service.GetPreferredChannelByAffinity(c, modelName, usingGroup); found {
 				preferred, err := model.CacheGetChannel(preferredChannelID)
-				if err == nil && preferred != nil && preferred.Status == common.ChannelStatusEnabled && (filter == nil || filter(preferred)) {
+				if err == nil && preferred != nil && preferred.Status == common.ChannelStatusEnabled && eligible(preferred) {
 					if usingGroup == "auto" {
 						userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
 						for _, group := range service.GetUserAutoGroup(userGroup) {
@@ -1047,7 +1060,7 @@ func SelectChannelForModelFiltered(c *gin.Context, modelName string, filter func
 				ModelName:  modelName,
 				TokenGroup: usingGroup,
 				Retry:      common.GetPointer(0),
-			}, filter)
+			}, eligible)
 			if err != nil {
 				return nil, types.NewErrorWithStatusCode(fmt.Errorf("failed to select channel for group %s and model %s: %w", selectGroup, modelName, err), types.ErrorCodeGetChannelFailed, http.StatusServiceUnavailable, types.ErrOptionWithSkipRetry())
 			}

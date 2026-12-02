@@ -3,6 +3,7 @@ package middleware
 import (
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -246,29 +247,48 @@ func TestDistributeClaudeMessagesOnlyFallsBackToCompatibleChannelWhenAvailable(t
 
 	setupClaudeMessagesOnlyTestDB(t, []model.Channel{nativeOnly, compatible})
 
-	// Native /v1/messages prefers higher-priority channel #92
-	recNative, selectedNative := runDistributeRequest(
-		t,
-		http.MethodPost,
-		"/v1/messages",
-		`{"model":"claude-sonnet-5-5","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}`,
-		"mixed",
-		"mixed",
-		"",
-	)
-	require.Equal(t, http.StatusOK, recNative.Code)
-	require.Equal(t, 92, selectedNative)
+	for _, cacheEnabled := range []bool{true, false} {
+		t.Run("memory_cache="+strconv.FormatBool(cacheEnabled), func(t *testing.T) {
+			common.MemoryCacheEnabled = cacheEnabled
+			// Native /v1/messages prefers higher-priority channel #92
+			recNative, selectedNative := runDistributeRequest(
+				t,
+				http.MethodPost,
+				"/v1/messages",
+				`{"model":"claude-sonnet-5-5","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}`,
+				"mixed",
+				"mixed",
+				"",
+			)
+			require.Equal(t, http.StatusOK, recNative.Code)
+			require.Equal(t, 92, selectedNative)
 
-	// OpenAI /v1/chat/completions skips #92 and routes to #99
-	recCompat, selectedCompat := runDistributeRequest(
-		t,
-		http.MethodPost,
-		"/v1/chat/completions",
-		`{"model":"claude-sonnet-5-5","messages":[{"role":"user","content":"hi"}]}`,
-		"mixed",
-		"mixed",
-		"",
-	)
-	require.Equal(t, http.StatusOK, recCompat.Code)
-	require.Equal(t, 99, selectedCompat)
+			// OpenAI /v1/chat/completions skips #92 and routes to #99
+			recCompat, selectedCompat := runDistributeRequest(
+				t,
+				http.MethodPost,
+				"/v1/chat/completions",
+				`{"model":"claude-sonnet-5-5","messages":[{"role":"user","content":"hi"}]}`,
+				"mixed",
+				"mixed",
+				"",
+			)
+			require.Equal(t, http.StatusOK, recCompat.Code)
+			require.Equal(t, 99, selectedCompat)
+
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodGet, "/v1/responses", nil)
+			common.SetContextKey(c, constant.ContextKeyUsingGroup, "mixed")
+			allowProtocol := func(*model.Channel) bool { return true }
+			channel, apiErr := SelectChannelForModelFiltered(c, nativeOnly.Models, allowProtocol)
+			require.Nil(t, apiErr)
+			require.Equal(t, compatible.Id, channel.Id)
+
+			common.SetContextKey(c, constant.ContextKeyTokenSpecificChannelId, "92")
+			_, apiErr = SelectChannelForModelFiltered(c, nativeOnly.Models, allowProtocol)
+			require.NotNil(t, apiErr)
+			require.Equal(t, http.StatusBadRequest, apiErr.StatusCode)
+			require.Contains(t, apiErr.Error(), "/v1/messages")
+		})
+	}
 }
