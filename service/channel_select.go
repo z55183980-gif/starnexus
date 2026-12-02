@@ -6,9 +6,11 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 )
 
@@ -31,7 +33,63 @@ func ChannelSupportsRequestPath(channel *model.Channel, requestPath string, mode
 		config := channel.GetOtherSettings().AdvancedCustom
 		return config != nil && config.SupportsPathForModel(requestPath, modelName)
 	}
+	if channel.Type == constant.ChannelTypeAnthropic &&
+		channel.GetOtherSettings().ClaudeMessagesOnly &&
+		!dto.IsClaudeNativeRequestPath(requestPath) {
+		return false
+	}
 	return true
+}
+
+// IsBlockedByClaudeMessagesOnly reports whether a non-native request failed to
+// find an eligible channel because all available channel(s) for the requested
+// group and model restrict ingress to native Claude /v1/messages.
+func IsBlockedByClaudeMessagesOnly(c *gin.Context, tokenGroup string, modelName string, requestPath string) bool {
+	if dto.IsClaudeNativeRequestPath(requestPath) {
+		return false
+	}
+	modelName = strings.TrimSpace(modelName)
+	if modelName == "" {
+		return false
+	}
+	requiredChannelID := common.GetContextKeyInt(c, constant.ContextKeyDoubaoVideo2MaterialChannelId)
+	match := func(ch *model.Channel) bool {
+		if ch == nil {
+			return false
+		}
+		if requiredChannelID > 0 && ch.Id != requiredChannelID {
+			return false
+		}
+		return ch.Type == constant.ChannelTypeAnthropic && ch.GetOtherSettings().ClaudeMessagesOnly
+	}
+	candidateModels := []string{modelName}
+	if ratio_setting.IsCompactVirtualModel(modelName) {
+		baseModel := ratio_setting.BaseModelFromCompactVirtualModel(modelName)
+		if baseModel != "" && baseModel != modelName {
+			candidateModels = append(candidateModels, baseModel)
+		}
+	}
+	groupMatches := func(group string) bool {
+		for _, candidateModel := range candidateModels {
+			if model.HasEnabledChannelMatching(group, candidateModel, match) {
+				return true
+			}
+		}
+		return false
+	}
+	if tokenGroup == "auto" {
+		if len(setting.GetAutoGroups()) == 0 {
+			return false
+		}
+		userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
+		for _, g := range GetUserAutoGroup(userGroup) {
+			if groupMatches(g) {
+				return true
+			}
+		}
+		return false
+	}
+	return groupMatches(tokenGroup)
 }
 
 func ChannelFilterForRequestPath(requestPath string, modelName string) func(*model.Channel) bool {

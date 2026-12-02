@@ -106,6 +106,8 @@
     "Claude 强制 beta=true": "Claude 強制 beta=true",
     "注入 Claude 会话标识": "Claude セッションメタデータを注入",
     "请求未携带 metadata.user_id 时注入按对话稳定的会话标识，使下游网关（如 Sub2API）保持粘性路由与缓存复用": "リクエストに metadata.user_id がない場合、会話ごとに安定した値を付与し、スティッキールーティングのゲートウェイが同じ会話を同じアカウントに固定できるようにします",
+    "仅允许 Claude 原生接口": "Claude ネイティブ /v1/messages のみ許可",
+    "仅接受 /v1/messages 原生请求；OpenAI 兼容等非原生格式请求在选路时跳过该渠道，若分组内无其他可用渠道则直接返回 400 提示": "ネイティブ /v1/messages リクエストのみを受け付け、OpenAI 互換などの非ネイティブ形式ではこのチャネルをスキップします（他の利用可能なチャネルがない場合は HTTP 400 を返します）",
     "Claude会在原有请求头基础上追加这些值，不会覆盖已有同名请求头；重复值会自动忽略。": "Claude は既存のリクエストヘッダーにこれらの値を追加します。既存の同名ヘッダーは上書きされず、重複した値は自動的に無視されます。",
     "Claude思考适配 BudgetTokens = MaxTokens * BudgetTokens 百分比": "Claude思考モード：BudgetTokens = MaxTokens * BudgetTokensの割合",
     "Claude设置": "Claude設定",

@@ -311,6 +311,7 @@ const (
 	MsgDistributorInvalidChannelId             = "distributor.invalid_channel_id"
 	MsgDistributorChannelDisabled              = "distributor.channel_disabled"
 	MsgDistributorChannelEndpointUnsupported   = "distributor.channel_endpoint_unsupported"
+	MsgDistributorClaudeMessagesOnly           = "distributor.claude_messages_only"
 	MsgDistributorAffinityChannelDisabled      = "distributor.affinity_channel_disabled"
 	MsgDistributorTokenNoModelAccess           = "distributor.token_no_model_access"
 	MsgDistributorTokenModelForbidden          = "distributor.token_model_forbidden"

@@ -33,3 +33,24 @@ func TestChannelSupportsRequestPathAlphaSearch(t *testing.T) {
 	require.False(t, ChannelSupportsRequestPath(advanced, "/v1/alpha/search", "gpt-other"))
 	require.False(t, ChannelSupportsRequestPath(advanced, "/v1/responses", modelName))
 }
+
+func TestChannelSupportsRequestPathClaudeMessagesOnly(t *testing.T) {
+	const modelName = "claude-sonnet-5-5"
+
+	defaultClaude := &model.Channel{Type: constant.ChannelTypeAnthropic}
+	require.True(t, ChannelSupportsRequestPath(defaultClaude, "/v1/messages", modelName))
+	require.True(t, ChannelSupportsRequestPath(defaultClaude, "/v1/chat/completions", modelName))
+	require.True(t, ChannelSupportsRequestPath(defaultClaude, "/v1/responses", modelName))
+
+	nativeOnly := &model.Channel{Type: constant.ChannelTypeAnthropic}
+	nativeOnly.SetOtherSettings(dto.ChannelOtherSettings{ClaudeMessagesOnly: true})
+	require.True(t, ChannelSupportsRequestPath(nativeOnly, "/v1/messages", modelName))
+	require.True(t, ChannelSupportsRequestPath(nativeOnly, "/v1/messages/", modelName))
+	require.True(t, ChannelSupportsRequestPath(nativeOnly, "/v1/messages/count_tokens", modelName))
+	require.False(t, ChannelSupportsRequestPath(nativeOnly, "/v1/chat/completions", modelName))
+	require.False(t, ChannelSupportsRequestPath(nativeOnly, "/pg/chat/completions", modelName))
+	require.False(t, ChannelSupportsRequestPath(nativeOnly, "/v1/completions", modelName))
+	require.False(t, ChannelSupportsRequestPath(nativeOnly, "/v1/responses", modelName))
+	require.False(t, ChannelSupportsRequestPath(nativeOnly, "/v1/responses/compact", modelName))
+	require.False(t, ChannelSupportsRequestPath(nativeOnly, "/v1beta/models/claude-sonnet-5-5:generateContent", modelName))
+}

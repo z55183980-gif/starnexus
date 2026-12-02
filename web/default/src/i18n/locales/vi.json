@@ -2782,6 +2782,8 @@
     "Initialize system": "Khởi tạo hệ thống",
     "Initializing…": "Đang khởi tạo…",
     "Inject Claude session metadata": "Chèn metadata phiên Claude",
+    "Allow native Claude /v1/messages only": "Chỉ cho phép Claude gốc /v1/messages",
+    "Only accept native /v1/messages requests; skip this channel for OpenAI-compatible or other non-native formats, and return HTTP 400 if no other channel is available": "Chỉ chấp nhận yêu cầu /v1/messages gốc; bỏ qua kênh này đối với định dạng tương thích OpenAI hoặc không phải gốc, và trả về HTTP 400 nếu không có kênh khả dụng nào khác",
     "Inpaint": "Inpaint",
     "Input": "Đầu vào",
     "Input {{input}} · Output {{output}} · Cache hit {{cache}}": "Đầu vào {{input}} · Đầu ra {{output}} · Trúng bộ nhớ đệm {{cache}}",

@@ -110,6 +110,7 @@ const channelFormBaseSchema = z.object({
   claude_responses_proxy_enabled: z.boolean().optional(),
   claude_beta_query: z.boolean().optional(), // Anthropic: beta query passthrough
   claude_session_metadata: z.boolean().optional(), // Anthropic: inject stable metadata.user_id
+  claude_messages_only: z.boolean().optional(), // Anthropic: allow native /v1/messages only
   // Upstream model update settings (stored in settings JSON)
   upstream_model_update_check_enabled: z.boolean().optional(),
   upstream_model_update_auto_sync_enabled: z.boolean().optional(),
@@ -240,6 +241,7 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   claude_responses_proxy_enabled: false,
   claude_beta_query: false,
   claude_session_metadata: false,
+  claude_messages_only: false,
   upstream_model_update_check_enabled: false,
   upstream_model_update_auto_sync_enabled: false,
   upstream_model_update_ignored_models: '',
@@ -354,6 +356,7 @@ export function transformChannelToFormDefaults(
   let claudeResponsesProxyEnabled = false
   let claudeBetaQuery = false
   let claudeSessionMetadata = false
+  let claudeMessagesOnly = false
   let upstreamModelUpdateCheckEnabled = false
   let upstreamModelUpdateAutoSyncEnabled = false
   let upstreamModelUpdateIgnoredModels = ''
@@ -381,6 +384,7 @@ export function transformChannelToFormDefaults(
         parsed.claude_responses_proxy_enabled === true
       claudeBetaQuery = parsed.claude_beta_query === true
       claudeSessionMetadata = parsed.claude_session_metadata === true
+      claudeMessagesOnly = parsed.claude_messages_only === true
       upstreamModelUpdateCheckEnabled =
         parsed.upstream_model_update_check_enabled === true
       upstreamModelUpdateAutoSyncEnabled =
@@ -460,6 +464,7 @@ export function transformChannelToFormDefaults(
       : claudeResponsesProxyEnabled,
     claude_beta_query: claudeBetaQuery,
     claude_session_metadata: claudeSessionMetadata,
+    claude_messages_only: claudeMessagesOnly,
     allow_safety_identifier: allowSafetyIdentifier,
     upstream_model_update_check_enabled: upstreamModelUpdateCheckEnabled,
     upstream_model_update_auto_sync_enabled: upstreamModelUpdateAutoSyncEnabled,
@@ -596,7 +601,7 @@ function buildSettingsJSON(formData: ChannelFormValues): string {
       delete settingsObj.allow_inference_geo
   }
 
-  // Anthropic (type 14): claude_beta_query, claude_session_metadata, allow_inference_geo, allow_speed
+  // Anthropic (type 14): claude_beta_query, claude_session_metadata, claude_messages_only, allow_inference_geo, allow_speed
   if (formData.type === 14) {
     settingsObj.allow_inference_geo = formData.allow_inference_geo === true
     settingsObj.allow_speed = formData.allow_speed === true
@@ -605,12 +610,15 @@ function buildSettingsJSON(formData: ChannelFormValues): string {
     settingsObj.claude_beta_query = formData.claude_beta_query === true
     settingsObj.claude_session_metadata =
       formData.claude_session_metadata === true
+    settingsObj.claude_messages_only = formData.claude_messages_only === true
   } else {
     if ('allow_speed' in settingsObj) delete settingsObj.allow_speed
     delete settingsObj.claude_responses_proxy_enabled
     if ('claude_beta_query' in settingsObj) delete settingsObj.claude_beta_query
     if ('claude_session_metadata' in settingsObj)
       delete settingsObj.claude_session_metadata
+    if ('claude_messages_only' in settingsObj)
+      delete settingsObj.claude_messages_only
   }
 
   // Upstream model update settings (for model-fetchable channel types)

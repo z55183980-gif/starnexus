@@ -76,6 +76,51 @@ describe('Claude Responses gateway capability', () => {
   })
 })
 
+describe('Claude native /v1/messages only setting', () => {
+  test('defaults off and round-trips on Anthropic channels', () => {
+    assert.equal(CHANNEL_FORM_DEFAULT_VALUES.claude_messages_only, false)
+    const payload = transformFormDataToUpdatePayload(
+      {
+        ...CHANNEL_FORM_DEFAULT_VALUES,
+        name: 'Claude测试-V3.0',
+        type: 14,
+        models: 'claude-sonnet-5-5',
+        group: ['满血CLAUDE'],
+        claude_messages_only: true,
+      },
+      92
+    )
+    assert.equal(
+      JSON.parse(payload.settings || '{}').claude_messages_only,
+      true
+    )
+    const defaults = transformChannelToFormDefaults({
+      ...payload,
+      channel_info: {},
+    } as Parameters<typeof transformChannelToFormDefaults>[0])
+    assert.equal(defaults.claude_messages_only, true)
+  })
+
+  test('removes claude_messages_only when switching away from Anthropic', () => {
+    const payload = transformFormDataToUpdatePayload(
+      {
+        ...CHANNEL_FORM_DEFAULT_VALUES,
+        name: 'OpenAI',
+        type: 1,
+        models: 'gpt-5',
+        group: ['default'],
+        settings: JSON.stringify({ claude_messages_only: true }),
+        claude_messages_only: true,
+      },
+      92
+    )
+    assert.equal(
+      JSON.parse(payload.settings || '{}').claude_messages_only,
+      undefined
+    )
+  })
+})
+
 describe('DoubaoVideo2.0 material settings', () => {
   test('keeps material automation disabled by default', () => {
     const payload = transformFormDataToCreatePayload({

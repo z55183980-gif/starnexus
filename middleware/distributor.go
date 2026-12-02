@@ -80,6 +80,16 @@ func Distribute() func(c *gin.Context) {
 				return
 			}
 			if !service.ChannelSupportsRequestPath(channel, c.Request.URL.Path, modelRequest.Model) {
+				if channel.Type == constant.ChannelTypeAnthropic &&
+					channel.GetOtherSettings().ClaudeMessagesOnly &&
+					!dto.IsClaudeNativeRequestPath(c.Request.URL.Path) {
+					abortWithOpenAiMessage(c, http.StatusBadRequest, i18n.T(c, i18n.MsgDistributorClaudeMessagesOnly, map[string]any{
+						"Group": common.GetContextKeyString(c, constant.ContextKeyUsingGroup),
+						"Model": ratio_setting.BaseModelFromCompactVirtualModel(modelRequest.Model),
+						"Path":  c.Request.URL.Path,
+					}), types.ErrorCodeInvalidRequest)
+					return
+				}
 				abortWithOpenAiMessage(c, http.StatusBadRequest, i18n.T(c, i18n.MsgDistributorChannelEndpointUnsupported, map[string]any{"Path": c.Request.URL.Path}), types.ErrorCodeInvalidRequest)
 				return
 			}
@@ -181,6 +191,14 @@ func Distribute() func(c *gin.Context) {
 						return
 					}
 					if channel == nil {
+						if service.IsBlockedByClaudeMessagesOnly(c, usingGroup, modelRequest.Model, c.Request.URL.Path) {
+							abortWithOpenAiMessage(c, http.StatusBadRequest, i18n.T(c, i18n.MsgDistributorClaudeMessagesOnly, map[string]any{
+								"Group": usingGroup,
+								"Model": ratio_setting.BaseModelFromCompactVirtualModel(modelRequest.Model),
+								"Path":  c.Request.URL.Path,
+							}), types.ErrorCodeInvalidRequest)
+							return
+						}
 						abortWithOpenAiMessage(c, http.StatusServiceUnavailable, i18n.T(c, i18n.MsgDistributorNoAvailableChannel, map[string]any{"Group": usingGroup, "Model": modelRequest.Model}), types.ErrorCodeModelNotFound)
 						return
 					}
@@ -1034,6 +1052,18 @@ func SelectChannelForModelFiltered(c *gin.Context, modelName string, filter func
 				return nil, types.NewErrorWithStatusCode(fmt.Errorf("failed to select channel for group %s and model %s: %w", selectGroup, modelName, err), types.ErrorCodeGetChannelFailed, http.StatusServiceUnavailable, types.ErrOptionWithSkipRetry())
 			}
 			if channel == nil {
+				if c != nil && c.Request != nil && service.IsBlockedByClaudeMessagesOnly(c, usingGroup, modelName, c.Request.URL.Path) {
+					return nil, types.NewErrorWithStatusCode(
+						errors.New(i18n.T(c, i18n.MsgDistributorClaudeMessagesOnly, map[string]any{
+							"Group": usingGroup,
+							"Model": ratio_setting.BaseModelFromCompactVirtualModel(modelName),
+							"Path":  c.Request.URL.Path,
+						})),
+						types.ErrorCodeInvalidRequest,
+						http.StatusBadRequest,
+						types.ErrOptionWithSkipRetry(),
+					)
+				}
 				return nil, types.NewErrorWithStatusCode(fmt.Errorf("no available channel for group %s and model %s", selectGroup, modelName), types.ErrorCodeModelNotFound, http.StatusServiceUnavailable, types.ErrOptionWithSkipRetry())
 			}
 		}

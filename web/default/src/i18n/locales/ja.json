@@ -2782,6 +2782,8 @@
     "Initialize system": "システム初期化",
     "Initializing…": "初期化中…",
     "Inject Claude session metadata": "Claude セッションメタデータを注入",
+    "Allow native Claude /v1/messages only": "Claude ネイティブ /v1/messages のみ許可",
+    "Only accept native /v1/messages requests; skip this channel for OpenAI-compatible or other non-native formats, and return HTTP 400 if no other channel is available": "ネイティブ /v1/messages リクエストのみを受け付け、OpenAI 互換などの非ネイティブ形式ではこのチャネルをスキップします（他の利用可能なチャネルがない場合は HTTP 400 を返します）",
     "Inpaint": "インペイント",
     "Input": "入力",
     "Input {{input}} · Output {{output}} · Cache hit {{cache}}": "入力 {{input}} · 出力 {{output}} · キャッシュヒット {{cache}}",

@@ -69,3 +69,77 @@ func isChannelIDInList(list []int, channelID int) bool {
 	}
 	return false
 }
+
+// HasEnabledChannelMatching reports whether group has at least one enabled
+// channel serving modelName (or its normalized matching name) that satisfies match.
+func HasEnabledChannelMatching(group string, modelName string, match func(*Channel) bool) bool {
+	if group == "" || modelName == "" || match == nil {
+		return false
+	}
+	if !common.MemoryCacheEnabled {
+		return hasEnabledChannelMatchingDB(group, modelName, match)
+	}
+
+	channelSyncLock.RLock()
+	defer channelSyncLock.RUnlock()
+
+	if group2model2channels == nil || channelsIDM == nil {
+		return false
+	}
+
+	channelIDs := group2model2channels[group][modelName]
+	if len(channelIDs) == 0 {
+		normalized := ratio_setting.FormatMatchingModelName(modelName)
+		if normalized != "" && normalized != modelName {
+			channelIDs = group2model2channels[group][normalized]
+		}
+	}
+	for _, id := range channelIDs {
+		ch, ok := channelsIDM[id]
+		if ok && ch != nil && ch.Status == common.ChannelStatusEnabled && match(ch) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasEnabledChannelMatchingDB(group string, modelName string, match func(*Channel) bool) bool {
+	if commonGroupCol == "" {
+		initCol()
+	}
+	load := func(name string) ([]Ability, error) {
+		var abilities []Ability
+		err := DB.Where(commonGroupCol+" = ? and model = ? and enabled = ?", group, name, true).
+			Find(&abilities).Error
+		return abilities, err
+	}
+
+	abilities, err := load(modelName)
+	if err != nil {
+		return false
+	}
+	if len(abilities) == 0 {
+		normalized := ratio_setting.FormatMatchingModelName(modelName)
+		if normalized != "" && normalized != modelName {
+			abilities, err = load(normalized)
+			if err != nil {
+				return false
+			}
+		}
+	}
+	seen := make(map[int]struct{}, len(abilities))
+	for _, ability := range abilities {
+		if _, exists := seen[ability.ChannelId]; exists {
+			continue
+		}
+		seen[ability.ChannelId] = struct{}{}
+		ch, err := GetChannelById(ability.ChannelId, true)
+		if err != nil || ch == nil || ch.Status != common.ChannelStatusEnabled {
+			continue
+		}
+		if match(ch) {
+			return true
+		}
+	}
+	return false
+}

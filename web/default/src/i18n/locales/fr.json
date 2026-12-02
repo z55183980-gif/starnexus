@@ -2782,6 +2782,8 @@
     "Initialize system": "Initialiser le système",
     "Initializing…": "Initialisation…",
     "Inject Claude session metadata": "Injecter les métadonnées de session Claude",
+    "Allow native Claude /v1/messages only": "Autoriser uniquement l'API native Claude /v1/messages",
+    "Only accept native /v1/messages requests; skip this channel for OpenAI-compatible or other non-native formats, and return HTTP 400 if no other channel is available": "Accepter uniquement les requêtes natives /v1/messages ; ignorer ce canal pour les formats compatibles OpenAI ou autres formats non natifs, et renvoyer HTTP 400 si aucun autre canal n'est disponible",
     "Inpaint": "Inpainting",
     "Input": "Entrée",
     "Input {{input}} · Output {{output}} · Cache hit {{cache}}": "Entrée {{input}} · Sortie {{output}} · Cache utilisé {{cache}}",

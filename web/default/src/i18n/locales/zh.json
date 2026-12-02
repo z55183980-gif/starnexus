@@ -2782,6 +2782,8 @@
     "Initialize system": "初始化系统",
     "Initializing…": "正在初始化…",
     "Inject Claude session metadata": "注入 Claude 会话标识",
+    "Allow native Claude /v1/messages only": "仅允许 Claude 原生接口",
+    "Only accept native /v1/messages requests; skip this channel for OpenAI-compatible or other non-native formats, and return HTTP 400 if no other channel is available": "仅接受 /v1/messages 原生请求；OpenAI 兼容等非原生格式请求在选路时跳过该渠道，若分组内无其他可用渠道则直接返回 400 提示",
     "Inpaint": "局部重绘",
     "Input": "输入",
     "Input {{input}} · Output {{output}} · Cache hit {{cache}}": "输入 {{input}} · 输出 {{output}} · 缓存命中 {{cache}}",

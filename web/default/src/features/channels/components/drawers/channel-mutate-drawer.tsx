@@ -269,6 +269,7 @@ function hasAdvancedSettingsValues(values: ChannelFormValues): boolean {
     values.claude_responses_proxy_enabled ||
     values.claude_beta_query ||
     values.claude_session_metadata ||
+    values.claude_messages_only ||
     values.upstream_model_update_check_enabled ||
     values.upstream_model_update_auto_sync_enabled ||
     values.upstream_model_update_ignored_models?.trim()
@@ -3679,6 +3680,33 @@ export function ChannelMutateDrawer({
                                       <FormDescription>
                                         {t(
                                           'Add a stable per-conversation metadata.user_id when the request has none, so sticky-routing gateways keep each conversation on one account'
+                                        )}
+                                      </FormDescription>
+                                    </div>
+                                    <FormControl>
+                                      <Switch
+                                        checked={field.value}
+                                        onCheckedChange={field.onChange}
+                                      />
+                                    </FormControl>
+                                  </FormItem>
+                                )}
+                              />
+
+                              <FormField
+                                control={form.control}
+                                name='claude_messages_only'
+                                render={({ field }) => (
+                                  <FormItem className='flex items-center justify-between gap-3 px-4 py-3'>
+                                    <div className='space-y-0.5'>
+                                      <FormLabel className='text-sm'>
+                                        {t(
+                                          'Allow native Claude /v1/messages only'
+                                        )}
+                                      </FormLabel>
+                                      <FormDescription>
+                                        {t(
+                                          'Only accept native /v1/messages requests; skip this channel for OpenAI-compatible or other non-native formats, and return HTTP 400 if no other channel is available'
                                         )}
                                       </FormDescription>
                                     </div>

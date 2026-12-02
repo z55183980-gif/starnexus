@@ -211,6 +211,7 @@ const EditChannelModal = (props) => {
     allow_speed: false,
     claude_beta_query: false,
     claude_session_metadata: false,
+    claude_messages_only: false,
     upstream_model_update_check_enabled: false,
     upstream_model_update_auto_sync_enabled: false,
     upstream_model_update_last_check_time: 0,
@@ -932,6 +933,7 @@ const EditChannelModal = (props) => {
           data.allow_speed = parsedSettings.allow_speed || false;
           data.claude_beta_query = parsedSettings.claude_beta_query || false;
           data.claude_session_metadata = parsedSettings.claude_session_metadata || false;
+          data.claude_messages_only = parsedSettings.claude_messages_only || false;
           data.upstream_model_update_check_enabled =
             parsedSettings.upstream_model_update_check_enabled === true;
           data.upstream_model_update_auto_sync_enabled =
@@ -963,6 +965,7 @@ const EditChannelModal = (props) => {
           data.allow_speed = false;
           data.claude_beta_query = false;
           data.claude_session_metadata = false;
+          data.claude_messages_only = false;
           data.upstream_model_update_check_enabled = false;
           data.upstream_model_update_auto_sync_enabled = false;
           data.upstream_model_update_last_check_time = 0;
@@ -982,6 +985,7 @@ const EditChannelModal = (props) => {
         data.allow_speed = false;
         data.claude_beta_query = false;
         data.claude_session_metadata = false;
+        data.claude_messages_only = false;
         data.upstream_model_update_check_enabled = false;
         data.upstream_model_update_auto_sync_enabled = false;
         data.upstream_model_update_last_check_time = 0;
@@ -1069,6 +1073,7 @@ const EditChannelModal = (props) => {
         data.force_format ||
         data.claude_beta_query ||
         data.claude_session_metadata ||
+        data.claude_messages_only ||
         data.system_prompt_override;
       if (hasAdvancedValues) {
         setAdvancedSettingsOpen(true);
@@ -1833,7 +1838,11 @@ const EditChannelModal = (props) => {
         settings.allow_speed = localInputs.allow_speed === true;
         settings.claude_beta_query = localInputs.claude_beta_query === true;
         settings.claude_session_metadata = localInputs.claude_session_metadata === true;
+        settings.claude_messages_only = localInputs.claude_messages_only === true;
       }
+    }
+    if (localInputs.type !== 14 && 'claude_messages_only' in settings) {
+      delete settings.claude_messages_only;
     }
 
     settings.upstream_model_update_check_enabled =
@@ -1882,6 +1891,7 @@ const EditChannelModal = (props) => {
     delete localInputs.allow_speed;
     delete localInputs.claude_beta_query;
     delete localInputs.claude_session_metadata;
+    delete localInputs.claude_messages_only;
     delete localInputs.upstream_model_update_check_enabled;
     delete localInputs.upstream_model_update_auto_sync_enabled;
     delete localInputs.upstream_model_update_last_check_time;
@@ -2553,6 +2563,7 @@ const EditChannelModal = (props) => {
                     <>
                     <Form.Switch field='claude_beta_query' label={t('Claude 强制 beta=true')} checkedText={t('开')} uncheckedText={t('关')} onChange={(value) => handleChannelOtherSettingsChange('claude_beta_query', value)} extraText={t('开启后，该渠道请求 Claude 时将强制追加 ?beta=true（无需客户端手动传参）')} />
                     <Form.Switch field='claude_session_metadata' label={t('注入 Claude 会话标识')} checkedText={t('开')} uncheckedText={t('关')} onChange={(value) => handleChannelOtherSettingsChange('claude_session_metadata', value)} extraText={t('请求未携带 metadata.user_id 时注入按对话稳定的会话标识，使下游网关（如 Sub2API）保持粘性路由与缓存复用')} />
+                    <Form.Switch field='claude_messages_only' label={t('仅允许 Claude 原生接口')} checkedText={t('开')} uncheckedText={t('关')} onChange={(value) => handleChannelOtherSettingsChange('claude_messages_only', value)} extraText={t('仅接受 /v1/messages 原生请求；OpenAI 兼容等非原生格式请求在选路时跳过该渠道，若分组内无其他可用渠道则直接返回 400 提示')} />
                     </>
                   )}
 
