@@ -121,6 +121,70 @@ describe('Claude native /v1/messages only setting', () => {
   })
 })
 
+describe('Probe redirect channel setting', () => {
+  test('defaults off and round-trips on Anthropic channels', () => {
+    assert.equal(CHANNEL_FORM_DEFAULT_VALUES.probe_redirect_channel_id, 0)
+    const payload = transformFormDataToUpdatePayload(
+      {
+        ...CHANNEL_FORM_DEFAULT_VALUES,
+        name: 'Claude测试-V3.0',
+        type: 14,
+        models: 'claude-sonnet-5-5',
+        group: ['满血CLAUDE'],
+        probe_redirect_channel_id: 301,
+      },
+      92
+    )
+    assert.equal(
+      JSON.parse(payload.settings || '{}').probe_redirect_channel_id,
+      301
+    )
+    const defaults = transformChannelToFormDefaults({
+      ...payload,
+      channel_info: {},
+    } as Parameters<typeof transformChannelToFormDefaults>[0])
+    assert.equal(defaults.probe_redirect_channel_id, 301)
+  })
+
+  test('clearing the field removes the stored setting', () => {
+    const payload = transformFormDataToUpdatePayload(
+      {
+        ...CHANNEL_FORM_DEFAULT_VALUES,
+        name: 'Claude测试-V3.0',
+        type: 14,
+        models: 'claude-sonnet-5-5',
+        group: ['满血CLAUDE'],
+        settings: JSON.stringify({ probe_redirect_channel_id: 301 }),
+        probe_redirect_channel_id: 0,
+      },
+      92
+    )
+    assert.equal(
+      JSON.parse(payload.settings || '{}').probe_redirect_channel_id,
+      undefined
+    )
+  })
+
+  test('removes probe_redirect_channel_id when switching away from Anthropic', () => {
+    const payload = transformFormDataToUpdatePayload(
+      {
+        ...CHANNEL_FORM_DEFAULT_VALUES,
+        name: 'OpenAI',
+        type: 1,
+        models: 'gpt-5',
+        group: ['default'],
+        settings: JSON.stringify({ probe_redirect_channel_id: 301 }),
+        probe_redirect_channel_id: 301,
+      },
+      92
+    )
+    assert.equal(
+      JSON.parse(payload.settings || '{}').probe_redirect_channel_id,
+      undefined
+    )
+  })
+})
+
 describe('DoubaoVideo2.0 material settings', () => {
   test('keeps material automation disabled by default', () => {
     const payload = transformFormDataToCreatePayload({

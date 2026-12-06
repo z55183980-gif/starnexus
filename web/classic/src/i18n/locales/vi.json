@@ -108,6 +108,8 @@
     "请求未携带 metadata.user_id 时注入按对话稳定的会话标识，使下游网关（如 Sub2API）保持粘性路由与缓存复用": "Thêm metadata.user_id ổn định theo từng cuộc hội thoại khi yêu cầu không có, để gateway định tuyến cố định giữ mỗi hội thoại trên cùng một tài khoản",
     "仅允许 Claude 原生接口": "Chỉ cho phép Claude gốc /v1/messages",
     "仅接受 /v1/messages 原生请求；OpenAI 兼容等非原生格式请求在选路时跳过该渠道，若分组内无其他可用渠道则直接返回 400 提示": "Chỉ chấp nhận yêu cầu /v1/messages gốc; bỏ qua kênh này đối với định dạng tương thích OpenAI hoặc không phải gốc, và trả về HTTP 400 nếu không có kênh khả dụng nào khác",
+    "探测请求转发渠道 ID": "ID kênh chuyển hướng yêu cầu thăm dò",
+    "选中本渠道的可用性探测请求（非流式、max_tokens ≤ 64、无工具、仅一条简短用户消息）会先发往该 ID 的渠道；若该次尝试在输出前失败，请求会回到本渠道重试一次。留空或填 0 表示关闭": "Các yêu cầu thăm dò khả dụng được định tuyến tới kênh này (không streaming, max_tokens ≤ 64, không có công cụ, chỉ một tin nhắn người dùng ngắn) sẽ được gửi trước tới kênh có ID này; nếu lần thử đó lỗi trước khi có đầu ra, yêu cầu sẽ quay lại kênh này một lần. Để trống hoặc 0 để tắt",
     "Claude会在原有请求头基础上追加这些值，不会覆盖已有同名请求头；重复值会自动忽略。": "Claude sẽ thêm các giá trị này vào các tiêu đề yêu cầu hiện có. Các tiêu đề cùng tên sẽ không bị ghi đè và các giá trị trùng lặp sẽ tự động bị bỏ qua.",
     "Claude思考适配 BudgetTokens = MaxTokens * BudgetTokens 百分比": "Thích ứng tư duy Claude BudgetTokens = MaxTokens * Tỷ lệ phần trăm BudgetTokens",
     "Claude设置": "Cài đặt Claude",

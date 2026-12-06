@@ -2783,6 +2783,8 @@
     "Initializing…": "正在初始化…",
     "Inject Claude session metadata": "注入 Claude 会话标识",
     "Allow native Claude /v1/messages only": "仅允许 Claude 原生接口",
+    "Probe redirect channel ID": "探测请求转发渠道 ID",
+    "Availability probes routed to this channel (non-streaming, max_tokens ≤ 64, no tools, one short user message) are sent to the channel with this ID first; if that attempt fails before any output, the request returns to this channel once. Leave empty or 0 to disable": "选中本渠道的可用性探测请求（非流式、max_tokens ≤ 64、无工具、仅一条简短用户消息）会先发往该 ID 的渠道；若该次尝试在输出前失败，请求会回到本渠道重试一次。留空或填 0 表示关闭",
     "Only accept native /v1/messages requests; skip this channel for OpenAI-compatible or other non-native formats, and return HTTP 400 if no other channel is available": "仅接受 /v1/messages 原生请求；OpenAI 兼容等非原生格式请求在选路时跳过该渠道，若分组内无其他可用渠道则直接返回 400 提示",
     "Inpaint": "局部重绘",
     "Input": "输入",

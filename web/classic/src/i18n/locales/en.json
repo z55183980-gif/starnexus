@@ -112,6 +112,8 @@
     "请求未携带 metadata.user_id 时注入按对话稳定的会话标识，使下游网关（如 Sub2API）保持粘性路由与缓存复用": "Adds a stable per-conversation session identifier when the request has no metadata.user_id, so downstream gateways (e.g. Sub2API) keep sticky routing and cache reuse",
     "仅允许 Claude 原生接口": "Allow native Claude /v1/messages only",
     "仅接受 /v1/messages 原生请求；OpenAI 兼容等非原生格式请求在选路时跳过该渠道，若分组内无其他可用渠道则直接返回 400 提示": "Only accept native /v1/messages requests; skip this channel for OpenAI-compatible or other non-native formats, and return HTTP 400 if no other channel is available",
+    "探测请求转发渠道 ID": "Probe redirect channel ID",
+    "选中本渠道的可用性探测请求（非流式、max_tokens ≤ 64、无工具、仅一条简短用户消息）会先发往该 ID 的渠道；若该次尝试在输出前失败，请求会回到本渠道重试一次。留空或填 0 表示关闭": "Availability probes routed to this channel (non-streaming, max_tokens ≤ 64, no tools, one short user message) are sent to the channel with this ID first; if that attempt fails before any output, the request returns to this channel once. Leave empty or 0 to disable",
     "Claude会在原有请求头基础上追加这些值，不会覆盖已有同名请求头；重复值会自动忽略。": "Claude appends these values on top of existing request headers. Existing headers are not overwritten, and duplicate values are ignored automatically.",
     "Claude思考适配 BudgetTokens = MaxTokens * BudgetTokens 百分比": "Claude thinking adaptation BudgetTokens = MaxTokens * BudgetTokens percentage",
     "Claude设置": "Claude settings",

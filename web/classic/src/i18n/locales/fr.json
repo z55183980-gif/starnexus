@@ -114,6 +114,8 @@
     "请求未携带 metadata.user_id 时注入按对话稳定的会话标识，使下游网关（如 Sub2API）保持粘性路由与缓存复用": "Ajoute un metadata.user_id stable par conversation lorsque la requête n'en contient pas, afin que les passerelles à routage persistant gardent chaque conversation sur un même compte",
     "仅允许 Claude 原生接口": "Autoriser uniquement l'API native Claude /v1/messages",
     "仅接受 /v1/messages 原生请求；OpenAI 兼容等非原生格式请求在选路时跳过该渠道，若分组内无其他可用渠道则直接返回 400 提示": "Accepter uniquement les requêtes natives /v1/messages ; ignorer ce canal pour les formats compatibles OpenAI ou autres formats non natifs, et renvoyer HTTP 400 si aucun autre canal n'est disponible",
+    "探测请求转发渠道 ID": "ID du canal de redirection des sondes",
+    "选中本渠道的可用性探测请求（非流式、max_tokens ≤ 64、无工具、仅一条简短用户消息）会先发往该 ID 的渠道；若该次尝试在输出前失败，请求会回到本渠道重试一次。留空或填 0 表示关闭": "Les sondes de disponibilité acheminées vers ce canal (sans streaming, max_tokens ≤ 64, sans outils, un seul message utilisateur court) sont d'abord envoyées au canal portant cet ID ; si cette tentative échoue avant toute sortie, la requête revient une fois sur ce canal. Laisser vide ou 0 pour désactiver",
     "Claude会在原有请求头基础上追加这些值，不会覆盖已有同名请求头；重复值会自动忽略。": "Claude ajoute ces valeurs aux en-tetes de requete existants. Les en-tetes existants ne sont pas remplaces et les valeurs en double sont ignorees automatiquement.",
     "Claude思考适配 BudgetTokens = MaxTokens * BudgetTokens 百分比": "Adaptation de la pensée Claude BudgetTokens = MaxTokens * BudgetTokens pourcentage",
     "Claude设置": "Paramètres Claude",

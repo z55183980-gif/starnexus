@@ -199,6 +199,14 @@ func Distribute() func(c *gin.Context) {
 				}
 			}
 		}
+		probeRedirected := false
+		if !ok && shouldSelectChannel && channel != nil {
+			if target := probeRedirectTarget(c, channel, modelRequest.Model, channelFilter); target != nil {
+				markProbeRedirect(c, channel, target)
+				channel = target
+				probeRedirected = true
+			}
+		}
 		common.SetContextKey(c, constant.ContextKeyRequestStartTime, time.Now())
 		// Task/video fetch (and similar) intentionally skip channel selection;
 		// handlers resolve the origin channel from the stored task.
@@ -216,7 +224,8 @@ func Distribute() func(c *gin.Context) {
 			defer ReleaseUpstreamAccountSelection(c)
 		}
 		c.Next()
-		if channel != nil && c.Writer != nil && c.Writer.Status() < http.StatusBadRequest {
+		// A redirected probe must not pin the conversation to the probe channel.
+		if channel != nil && !probeRedirected && c.Writer != nil && c.Writer.Status() < http.StatusBadRequest {
 			service.RecordChannelAffinity(c, channel.Id)
 		}
 	}

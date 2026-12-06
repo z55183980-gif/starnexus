@@ -2783,6 +2783,8 @@
     "Initializing…": "Initialisation…",
     "Inject Claude session metadata": "Injecter les métadonnées de session Claude",
     "Allow native Claude /v1/messages only": "Autoriser uniquement l'API native Claude /v1/messages",
+    "Probe redirect channel ID": "ID du canal de redirection des sondes",
+    "Availability probes routed to this channel (non-streaming, max_tokens ≤ 64, no tools, one short user message) are sent to the channel with this ID first; if that attempt fails before any output, the request returns to this channel once. Leave empty or 0 to disable": "Les sondes de disponibilité acheminées vers ce canal (sans streaming, max_tokens ≤ 64, sans outils, un seul message utilisateur court) sont d'abord envoyées au canal portant cet ID ; si cette tentative échoue avant toute sortie, la requête revient une fois sur ce canal. Laisser vide ou 0 pour désactiver",
     "Only accept native /v1/messages requests; skip this channel for OpenAI-compatible or other non-native formats, and return HTTP 400 if no other channel is available": "Accepter uniquement les requêtes natives /v1/messages ; ignorer ce canal pour les formats compatibles OpenAI ou autres formats non natifs, et renvoyer HTTP 400 si aucun autre canal n'est disponible",
     "Inpaint": "Inpainting",
     "Input": "Entrée",

@@ -2783,6 +2783,8 @@
     "Initializing…": "初期化中…",
     "Inject Claude session metadata": "Claude セッションメタデータを注入",
     "Allow native Claude /v1/messages only": "Claude ネイティブ /v1/messages のみ許可",
+    "Probe redirect channel ID": "プローブ転送先チャネル ID",
+    "Availability probes routed to this channel (non-streaming, max_tokens ≤ 64, no tools, one short user message) are sent to the channel with this ID first; if that attempt fails before any output, the request returns to this channel once. Leave empty or 0 to disable": "このチャネルに振り分けられた可用性プローブ（非ストリーミング、max_tokens ≤ 64、ツールなし、短いユーザーメッセージ 1 件のみ）は、まずこの ID のチャネルに送られます。出力前に失敗した場合は、このチャネルで 1 回再試行します。空欄または 0 で無効",
     "Only accept native /v1/messages requests; skip this channel for OpenAI-compatible or other non-native formats, and return HTTP 400 if no other channel is available": "ネイティブ /v1/messages リクエストのみを受け付け、OpenAI 互換などの非ネイティブ形式ではこのチャネルをスキップします（他の利用可能なチャネルがない場合は HTTP 400 を返します）",
     "Inpaint": "インペイント",
     "Input": "入力",

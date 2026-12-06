@@ -270,6 +270,7 @@ function hasAdvancedSettingsValues(values: ChannelFormValues): boolean {
     values.claude_beta_query ||
     values.claude_session_metadata ||
     values.claude_messages_only ||
+    (values.probe_redirect_channel_id ?? 0) > 0 ||
     values.upstream_model_update_check_enabled ||
     values.upstream_model_update_auto_sync_enabled ||
     values.upstream_model_update_ignored_models?.trim()
@@ -3716,6 +3717,42 @@ export function ChannelMutateDrawer({
                                         onCheckedChange={field.onChange}
                                       />
                                     </FormControl>
+                                  </FormItem>
+                                )}
+                              />
+
+                              <FormField
+                                control={form.control}
+                                name='probe_redirect_channel_id'
+                                render={({ field }) => (
+                                  <FormItem className='space-y-2 px-4 py-3'>
+                                    <FormLabel className='text-sm'>
+                                      {t('Probe redirect channel ID')}
+                                    </FormLabel>
+                                    <FormControl>
+                                      <Input
+                                        type='number'
+                                        min={0}
+                                        placeholder='0'
+                                        value={field.value ? field.value : ''}
+                                        onChange={(e) =>
+                                          field.onChange(
+                                            Math.max(
+                                              0,
+                                              Math.trunc(
+                                                Number(e.target.value) || 0
+                                              )
+                                            )
+                                          )
+                                        }
+                                      />
+                                    </FormControl>
+                                    <FormDescription>
+                                      {t(
+                                        'Availability probes routed to this channel (non-streaming, max_tokens ≤ 64, no tools, one short user message) are sent to the channel with this ID first; if that attempt fails before any output, the request returns to this channel once. Leave empty or 0 to disable'
+                                      )}
+                                    </FormDescription>
+                                    <FormMessage />
                                   </FormItem>
                                 )}
                               />

@@ -111,6 +111,7 @@ const channelFormBaseSchema = z.object({
   claude_beta_query: z.boolean().optional(), // Anthropic: beta query passthrough
   claude_session_metadata: z.boolean().optional(), // Anthropic: inject stable metadata.user_id
   claude_messages_only: z.boolean().optional(), // Anthropic: allow native /v1/messages only
+  probe_redirect_channel_id: z.number().int().min(0).optional(), // Anthropic: send availability probes to this channel first (0 = off)
   // Upstream model update settings (stored in settings JSON)
   upstream_model_update_check_enabled: z.boolean().optional(),
   upstream_model_update_auto_sync_enabled: z.boolean().optional(),
@@ -242,6 +243,7 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   claude_beta_query: false,
   claude_session_metadata: false,
   claude_messages_only: false,
+  probe_redirect_channel_id: 0,
   upstream_model_update_check_enabled: false,
   upstream_model_update_auto_sync_enabled: false,
   upstream_model_update_ignored_models: '',
@@ -357,6 +359,7 @@ export function transformChannelToFormDefaults(
   let claudeBetaQuery = false
   let claudeSessionMetadata = false
   let claudeMessagesOnly = false
+  let probeRedirectChannelId = 0
   let upstreamModelUpdateCheckEnabled = false
   let upstreamModelUpdateAutoSyncEnabled = false
   let upstreamModelUpdateIgnoredModels = ''
@@ -385,6 +388,11 @@ export function transformChannelToFormDefaults(
       claudeBetaQuery = parsed.claude_beta_query === true
       claudeSessionMetadata = parsed.claude_session_metadata === true
       claudeMessagesOnly = parsed.claude_messages_only === true
+      probeRedirectChannelId =
+        typeof parsed.probe_redirect_channel_id === 'number' &&
+        parsed.probe_redirect_channel_id > 0
+          ? parsed.probe_redirect_channel_id
+          : 0
       upstreamModelUpdateCheckEnabled =
         parsed.upstream_model_update_check_enabled === true
       upstreamModelUpdateAutoSyncEnabled =
@@ -465,6 +473,7 @@ export function transformChannelToFormDefaults(
     claude_beta_query: claudeBetaQuery,
     claude_session_metadata: claudeSessionMetadata,
     claude_messages_only: claudeMessagesOnly,
+    probe_redirect_channel_id: probeRedirectChannelId,
     allow_safety_identifier: allowSafetyIdentifier,
     upstream_model_update_check_enabled: upstreamModelUpdateCheckEnabled,
     upstream_model_update_auto_sync_enabled: upstreamModelUpdateAutoSyncEnabled,
@@ -601,7 +610,7 @@ function buildSettingsJSON(formData: ChannelFormValues): string {
       delete settingsObj.allow_inference_geo
   }
 
-  // Anthropic (type 14): claude_beta_query, claude_session_metadata, claude_messages_only, allow_inference_geo, allow_speed
+  // Anthropic (type 14): claude_beta_query, claude_session_metadata, claude_messages_only, probe_redirect_channel_id, allow_inference_geo, allow_speed
   if (formData.type === 14) {
     settingsObj.allow_inference_geo = formData.allow_inference_geo === true
     settingsObj.allow_speed = formData.allow_speed === true
@@ -611,6 +620,14 @@ function buildSettingsJSON(formData: ChannelFormValues): string {
     settingsObj.claude_session_metadata =
       formData.claude_session_metadata === true
     settingsObj.claude_messages_only = formData.claude_messages_only === true
+    const probeRedirectChannelId = Math.trunc(
+      Number(formData.probe_redirect_channel_id) || 0
+    )
+    if (probeRedirectChannelId > 0) {
+      settingsObj.probe_redirect_channel_id = probeRedirectChannelId
+    } else {
+      delete settingsObj.probe_redirect_channel_id
+    }
   } else {
     if ('allow_speed' in settingsObj) delete settingsObj.allow_speed
     delete settingsObj.claude_responses_proxy_enabled
@@ -619,6 +636,8 @@ function buildSettingsJSON(formData: ChannelFormValues): string {
       delete settingsObj.claude_session_metadata
     if ('claude_messages_only' in settingsObj)
       delete settingsObj.claude_messages_only
+    if ('probe_redirect_channel_id' in settingsObj)
+      delete settingsObj.probe_redirect_channel_id
   }
 
   // Upstream model update settings (for model-fetchable channel types)

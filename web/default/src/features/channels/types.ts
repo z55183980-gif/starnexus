@@ -110,6 +110,7 @@ export interface ChannelOtherSettings {
   claude_beta_query?: boolean
   claude_session_metadata?: boolean
   claude_messages_only?: boolean
+  probe_redirect_channel_id?: number
   upstream_model_update_check_enabled?: boolean
   upstream_model_update_auto_sync_enabled?: boolean
   upstream_model_update_ignored_models?: string[]

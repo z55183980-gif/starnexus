@@ -120,4 +120,12 @@ const (
 	// ContextKeyLanguage stores the user's language preference for i18n
 	ContextKeyLanguage ContextKey = "language"
 	ContextKeyIsStream ContextKey = "is_stream"
+
+	// ContextKeyProbeRedirectSourceChannelId stores the channel a detected
+	// availability probe was redirected away from, while a one-time fallback
+	// to it is still allowed.
+	ContextKeyProbeRedirectSourceChannelId ContextKey = "probe_redirect_source_channel_id"
+	// ContextKeyProbeRedirectFallbackChannelId is set when the redirected
+	// attempt failed and the next channel selection must use the source.
+	ContextKeyProbeRedirectFallbackChannelId ContextKey = "probe_redirect_fallback_channel_id"
 )

@@ -475,6 +475,15 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			break
 		}
 
+		// A failed redirected availability probe returns to its source channel
+		// once, independent of the configured retry count, and the retry
+		// counter restarts so later retries walk priorities as usual.
+		if middleware.ArmProbeRedirectFallback(c, relayInfo.SendResponseCount > 0, newAPIError) {
+			retryParam.SetRetry(0)
+			retryParam.ResetRetryNextTry()
+			service.ClearResponsesHTTPContinuationPersistTarget(c)
+			continue
+		}
 		if capacityFailoverExhausted {
 			// The account-pool failover has been exhausted. Do not let the outer
 			// channel retry remap this request to another model or emit a false
@@ -610,7 +619,15 @@ func getChannel(c *gin.Context, info *relaycommon.RelayInfo, retryParam *service
 			AutoBan: &autoBanInt,
 		}, nil
 	}
-	channel, selectGroup, err := service.CacheGetRandomSatisfiedChannelFiltered(retryParam, service.ChannelFilterForContext(c, c.Request.URL.Path, info.OriginModelName))
+	channelFilter := service.ChannelFilterForContext(c, c.Request.URL.Path, info.OriginModelName)
+	if fallback := middleware.TakeProbeRedirectFallbackChannel(c, channelFilter); fallback != nil {
+		info.PriceData.GroupRatioInfo = helper.HandleGroupRatio(c, info)
+		if apiErr := middleware.SetupContextForSelectedChannel(c, fallback, info.OriginModelName); apiErr != nil {
+			return nil, apiErr
+		}
+		return fallback, nil
+	}
+	channel, selectGroup, err := service.CacheGetRandomSatisfiedChannelFiltered(retryParam, channelFilter)
 
 	info.PriceData.GroupRatioInfo = helper.HandleGroupRatio(c, info)
 

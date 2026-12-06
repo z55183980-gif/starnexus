@@ -2783,6 +2783,8 @@
     "Initializing…": "Initializing…",
     "Inject Claude session metadata": "Inject Claude session metadata",
     "Allow native Claude /v1/messages only": "Allow native Claude /v1/messages only",
+    "Probe redirect channel ID": "Probe redirect channel ID",
+    "Availability probes routed to this channel (non-streaming, max_tokens ≤ 64, no tools, one short user message) are sent to the channel with this ID first; if that attempt fails before any output, the request returns to this channel once. Leave empty or 0 to disable": "Availability probes routed to this channel (non-streaming, max_tokens ≤ 64, no tools, one short user message) are sent to the channel with this ID first; if that attempt fails before any output, the request returns to this channel once. Leave empty or 0 to disable",
     "Only accept native /v1/messages requests; skip this channel for OpenAI-compatible or other non-native formats, and return HTTP 400 if no other channel is available": "Only accept native /v1/messages requests; skip this channel for OpenAI-compatible or other non-native formats, and return HTTP 400 if no other channel is available",
     "Inpaint": "Inpaint",
     "Input": "Input",
