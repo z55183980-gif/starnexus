@@ -17,6 +17,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
+export function isCancelledStream(status) {
+  return status?.status === 'cancelled' || (
+    status?.status === 'error' &&
+    status.end_reason === 'client_gone' &&
+    !status.error_count
+  );
+}
+
 export function getLogOther(otherStr) {
   if (otherStr === undefined || otherStr === null || otherStr === '') {
     return {};

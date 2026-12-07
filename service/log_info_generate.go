@@ -229,12 +229,8 @@ func appendStreamStatus(relayInfo *relaycommon.RelayInfo, other map[string]inter
 		return
 	}
 	ss := relayInfo.StreamStatus
-	status := "ok"
-	if !ss.IsNormalEnd() || ss.HasErrors() {
-		status = "error"
-	}
 	streamInfo := map[string]interface{}{
-		"status":     status,
+		"status":     ss.LogStatus(),
 		"end_reason": string(ss.EndReason),
 	}
 	if ss.EndError != nil {

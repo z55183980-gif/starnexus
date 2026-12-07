@@ -81,10 +81,15 @@ func StreamScannerHandlerWithOptions(c *gin.Context, resp *http.Response, info *
 		info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonClientGone, c.Request.Context().Err())
 	}
 	defer func() {
-		if info.StreamStatus.IsNormalEnd() && !info.StreamStatus.HasErrors() {
-			logger.LogInfo(c, fmt.Sprintf("stream ended: %s", info.StreamStatus.Summary()))
+		message := fmt.Sprintf("stream ended: %s", info.StreamStatus.Summary())
+		status := info.StreamStatus.LogStatus()
+		if status != "ok" {
+			message += fmt.Sprintf(", received=%d", info.ReceivedResponseCount)
+		}
+		if status == "error" {
+			logger.LogError(c, message)
 		} else {
-			logger.LogError(c, fmt.Sprintf("stream ended: %s, received=%d", info.StreamStatus.Summary(), info.ReceivedResponseCount))
+			logger.LogInfo(c, message)
 		}
 	}()
 

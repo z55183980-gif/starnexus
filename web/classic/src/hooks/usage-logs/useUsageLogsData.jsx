@@ -30,6 +30,7 @@ import {
   renderQuota,
   renderNumber,
   getLogOther,
+  isCancelledStream,
   copy,
   renderClaudeLogContent,
   renderLogContent,
@@ -536,7 +537,8 @@ export const useLogsData = () => {
       if (isAdminUser && other?.stream_status) {
         const ss = other.stream_status;
         const isOk = ss.status === 'ok';
-        const statusLabel = isOk ? '✓ ' + t('正常') : '✗ ' + t('异常');
+        let statusLabel = isOk ? '✓ ' + t('正常') : '✗ ' + t('异常');
+        if (isCancelledStream(ss)) statusLabel = t('取消');
         let streamValue = statusLabel + ' (' + (ss.end_reason || 'unknown') + ')';
         if (ss.error_count > 0) {
           streamValue += ` [${t('软错误')}: ${ss.error_count}]`;

@@ -30,6 +30,7 @@ import {
 } from '../api'
 import {
   LOG_TYPES,
+  LOG_TYPE_ENUM,
   DISPLAYABLE_LOG_TYPES,
   TIMING_LOG_TYPES,
 } from '../constants'
@@ -63,7 +64,13 @@ export function isTimingLogType(type: number): boolean {
 /**
  * Get log type configuration by type number
  */
-export function getLogTypeConfig(type: number) {
+export function getLogTypeConfig(type: number, streamStatus?: string) {
+  if (type === LOG_TYPE_ENUM.CONSUME) {
+    if (streamStatus === 'cancelled')
+      return { label: 'Cancelled', color: 'neutral' } as const
+    if (streamStatus === 'error')
+      return { label: 'Interrupted', color: 'red' } as const
+  }
   return LOG_TYPES.find((t) => t.value === type) || LOG_TYPES[0]
 }
 

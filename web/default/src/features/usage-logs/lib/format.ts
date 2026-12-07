@@ -97,7 +97,17 @@ export function isViolationFeeLog(other: LogOtherData | null): boolean {
 export function parseLogOther(other: string): LogOtherData | null {
   if (!other) return null
   try {
-    return JSON.parse(other) as LogOtherData
+    const data = JSON.parse(other) as LogOtherData | null
+    const stream = data?.stream_status
+    // Older gateways stored client disconnects as errors.
+    if (
+      stream?.status === 'error' &&
+      stream.end_reason === 'client_gone' &&
+      !stream.error_count
+    ) {
+      stream.status = 'cancelled'
+    }
+    return data
   } catch (error) {
     // eslint-disable-next-line no-console
     console.error('Failed to parse log other field:', error)

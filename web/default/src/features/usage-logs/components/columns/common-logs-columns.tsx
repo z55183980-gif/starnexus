@@ -19,7 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ColumnDef } from '@tanstack/react-table'
-import { CircleAlert, Sparkles, KeyRound } from 'lucide-react'
+import { CircleAlert, CircleMinus, Sparkles, KeyRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { getUserAvatarFallback, getUserAvatarStyle } from '@/lib/avatar'
@@ -285,10 +285,10 @@ export function useCommonLogsColumns(
       cell: ({ row }) => {
         const log = row.original
         const timestamp = row.getValue('created_at') as number
-        const config = getLogTypeConfig(log.type)
-        const streamInterrupted =
-          log.type === 2 &&
-          parseLogOther(log.other)?.stream_status?.status === 'error'
+        const config = getLogTypeConfig(
+          log.type,
+          parseLogOther(log.other)?.stream_status?.status
+        )
 
         return (
           <div className='flex flex-col gap-0.5'>
@@ -296,12 +296,8 @@ export function useCommonLogsColumns(
               {formatTimestampToDate(timestamp)}
             </span>
             <StatusBadge
-              label={streamInterrupted ? t('Interrupted') : t(config.label)}
-              variant={
-                streamInterrupted
-                  ? 'red'
-                  : (config.color as StatusBadgeProps['variant'])
-              }
+              label={t(config.label)}
+              variant={config.color as StatusBadgeProps['variant']}
               size='sm'
               copyable={false}
             />
@@ -711,6 +707,7 @@ export function useCommonLogsColumns(
         const useTime = row.getValue<number>('use_time')
         const other = parseLogOther(log.other)
         const frt = other?.frt
+        const cancelled = other?.stream_status?.status === 'cancelled'
         const tokensPerSecond =
           useTime > 0 && log.completion_tokens > 0
             ? log.completion_tokens / useTime
@@ -792,12 +789,19 @@ export function useCommonLogsColumns(
                   <TooltipProvider>
                     <Tooltip>
                       <TooltipTrigger
-                        render={<CircleAlert className='size-3 text-red-500' />}
-                      ></TooltipTrigger>
+                        render={
+                          cancelled ? (
+                            <CircleMinus className='text-muted-foreground size-3' />
+                          ) : (
+                            <CircleAlert className='size-3 text-red-500' />
+                          )
+                        }
+                      />
                       <TooltipContent>
                         <div className='space-y-0.5 text-xs'>
                           <p>
-                            {t('Stream Status')}: {t('Error')}
+                            {t('Stream Status')}:{' '}
+                            {cancelled ? t('Cancelled') : t('Error')}
                           </p>
                           <p>{other.stream_status.end_reason || 'unknown'}</p>
                           {(other.stream_status.error_count ?? 0) > 0 && (

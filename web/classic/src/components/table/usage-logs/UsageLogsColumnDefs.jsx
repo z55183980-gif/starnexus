@@ -31,6 +31,7 @@ import {
   renderQuota,
   stringToColor,
   getLogOther,
+  isCancelledStream,
   renderModelTag,
   renderModelPriceSimple,
   renderTieredModelPriceSimple,
@@ -145,7 +146,7 @@ function renderType(type, t) {
 function buildStreamStatusTooltip(ss, t) {
   if (!ss) return null;
   const lines = [
-    t('流状态') + '：' + t('异常'),
+    t('流状态') + '：' + (isCancelledStream(ss) ? t('取消') : t('异常')),
     (ss.end_reason || 'unknown'),
   ];
   if (ss.error_count > 0) {
@@ -164,6 +165,13 @@ function buildStreamStatusTooltip(ss, t) {
 }
 
 function renderIsStream(bool, t, streamStatus) {
+  if (bool && isCancelledStream(streamStatus)) {
+    return (
+      <Tooltip content={buildStreamStatusTooltip(streamStatus, t)}>
+        <Tag color='grey' shape='circle'>{t('取消')}</Tag>
+      </Tooltip>
+    );
+  }
   const isError = streamStatus && streamStatus.status !== 'ok';
 
   if (bool) {

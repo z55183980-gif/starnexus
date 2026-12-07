@@ -522,8 +522,9 @@ export function DetailsDialog(props: DetailsDialogProps) {
   const { copiedText, copyToClipboard } = useCopyToClipboard({ notify: false })
   const details = props.log.content ?? ''
   const other = parseLogOther(props.log.other)
+  const streamCancelled = other?.stream_status?.status === 'cancelled'
   const useTime = getLogUseTimeSeconds(props.log)
-  const typeConfig = getLogTypeConfig(props.log.type)
+  const typeConfig = getLogTypeConfig(props.log.type, other?.stream_status?.status)
 
   const isViolation = isViolationFeeLog(other)
   const isRefund = props.log.type === 6
@@ -1011,8 +1012,8 @@ export function DetailsDialog(props: DetailsDialogProps) {
                   label={t('Status')}
                   value={
                     <StatusBadge
-                      label={other.stream_status.status || t('Error')}
-                      variant='red'
+                      label={streamCancelled ? t('Cancelled') : t('Error')}
+                      variant={streamCancelled ? 'neutral' : 'red'}
                       size='sm'
                       copyable={false}
                     />

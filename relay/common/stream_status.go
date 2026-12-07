@@ -124,9 +124,27 @@ func (s *StreamStatus) IsNormalEnd() bool {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.EndReason == StreamEndReasonDone ||
-		s.EndReason == StreamEndReasonEOF ||
-		s.EndReason == StreamEndReasonHandlerStop
+	return s.EndReason.isNormal()
+}
+
+func (reason StreamEndReason) isNormal() bool {
+	return reason == StreamEndReasonDone || reason == StreamEndReasonEOF || reason == StreamEndReasonHandlerStop
+}
+
+// LogStatus classifies the stream for usage and operational logs.
+func (s *StreamStatus) LogStatus() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case s.ErrorCount > 0:
+		return "error"
+	case s.EndReason == StreamEndReasonClientGone:
+		return "cancelled"
+	case s.EndReason.isNormal():
+		return "ok"
+	default:
+		return "error"
+	}
 }
 
 func (s *StreamStatus) Summary() string {

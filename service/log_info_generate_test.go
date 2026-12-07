@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -61,6 +62,21 @@ func TestInjectTieredBillingInfoKeepsCacheAdjustmentUnderAdminInfo(t *testing.T)
 		"billing_cache_read_tokens": int64(9091),
 		"reclassified_tokens":       int64(300),
 	}, adminInfo["cache_billing"])
+}
+
+func TestAppendStreamStatusClientGone(t *testing.T) {
+	ss := relaycommon.NewStreamStatus()
+	ss.SetEndReason(relaycommon.StreamEndReasonClientGone, context.Canceled)
+	info := &relaycommon.RelayInfo{IsStream: true, StreamStatus: ss}
+	other := map[string]interface{}{}
+	appendStreamStatus(info, other)
+	require.Equal(t, map[string]interface{}{
+		"status": "cancelled", "end_reason": "client_gone", "end_error": "context canceled",
+	}, other["stream_status"])
+
+	ss.RecordError("upstream frame error")
+	appendStreamStatus(info, other)
+	require.Equal(t, "error", other["stream_status"].(map[string]interface{})["status"])
 }
 
 func TestGenerateTextOtherInfoIncludesStreamTransport(t *testing.T) {

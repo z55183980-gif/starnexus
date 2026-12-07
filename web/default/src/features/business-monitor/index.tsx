@@ -1070,6 +1070,14 @@ export function BusinessMonitor() {
                           {(() => {
                             const streamStatus =
                               parseLogOther(log.other)?.stream_status
+                            if (
+                              log.type === LOG_TYPE_ENUM.CONSUME &&
+                              streamStatus?.status === 'cancelled'
+                            ) {
+                              return (
+                                <Badge variant='secondary'>{t('Cancelled')}</Badge>
+                              )
+                            }
                             const hasBillableUsage =
                               log.quota > 0 ||
                               log.prompt_tokens > 0 ||
