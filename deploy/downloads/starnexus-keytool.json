@@ -1,24 +1,24 @@
 {
-  "version": "0.2.12",
+  "version": "0.2.13",
   "bucket": "docs",
   "releases": {
     "windows": {
       "filename": "StarNexus-Key-Tool_Windows_x64-setup.exe",
-      "version": "0.2.12",
-      "backupVersion": "0.2.12",
-      "bytes": 4751806,
-      "sha256": "55910e9dd7afcb232aed1cdf2461c626a97dbe25e7c96355f59d8e7f94625c86",
-      "primary": "https://docs.dkby.com/docs/downloads/starnexus-keytool/0.2.12/StarNexus-Key-Tool_Windows_x64-setup.exe",
-      "backup": "https://github.com/z55183980-gif/starnexus-keytool/releases/download/v0.2.12/StarNexus-Key-Tool_Windows_x64-setup.exe"
+      "version": "0.2.13",
+      "backupVersion": "0.2.13",
+      "bytes": 4942271,
+      "sha256": "52c120064b5772fe01b10541e8a71be005ae31667b235488944102e034382dc3",
+      "primary": "https://docs.dkby.com/docs/downloads/starnexus-keytool/0.2.13/StarNexus-Key-Tool_Windows_x64-setup.exe",
+      "backup": "https://github.com/z55183980-gif/starnexus-keytool/releases/download/v0.2.13/StarNexus-Key-Tool_Windows_x64-setup.exe"
     },
     "macos": {
-      "version": "0.2.12",
+      "version": "0.2.13",
       "filename": "StarNexus-Key-Tool_macOS_universal.dmg",
-      "bytes": 9820635,
-      "sha256": "308843186fb6a56ac111a58d832d1861a9f2d8e3c06eef8ae0cbf288e77326bf",
-      "primary": "https://docs.dkby.com/docs/downloads/starnexus-keytool/0.2.12/StarNexus-Key-Tool_macOS_universal.dmg",
-      "backup": "https://github.com/z55183980-gif/starnexus-keytool/releases/download/v0.2.12/StarNexus-Key-Tool_macOS_universal.dmg",
-      "backupVersion": "0.2.12"
+      "bytes": 9881024,
+      "sha256": "7e90850c01f395c9671c2ad62578abb38a408fe968ff53fdf4a0e9f6cac6fc3e",
+      "primary": "https://docs.dkby.com/docs/downloads/starnexus-keytool/0.2.13/StarNexus-Key-Tool_macOS_universal.dmg",
+      "backup": "https://github.com/z55183980-gif/starnexus-keytool/releases/download/v0.2.13/StarNexus-Key-Tool_macOS_universal.dmg",
+      "backupVersion": "0.2.13"
     }
   }
 }
