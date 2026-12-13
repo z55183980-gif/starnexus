@@ -790,6 +790,31 @@ function apiCategoryOf(model: PricingModel): ApiCategory {
 export function buildSupportedParameters(
   model: PricingModel
 ): SupportedParameter[] {
+  if (model.model_name === 'gpt-6.3-astra') {
+    const effort: SupportedParameter = {
+      name: 'reasoning_effort',
+      type: 'enum',
+      enumValues: ['low', 'medium', 'high', 'xhigh', 'max'],
+      descriptionKey: 'Controls how much the model thinks before answering',
+    }
+    const maxTokens: SupportedParameter = {
+      name: 'max_completion_tokens',
+      type: 'integer',
+      range: '1–128000',
+      descriptionKey: 'Maximum tokens including hidden reasoning tokens',
+    }
+    return [
+      effort,
+      { ...effort, name: 'reasoning.effort' },
+      maxTokens,
+      { ...maxTokens, name: 'max_output_tokens' },
+      ...REASONING_PARAMS.filter((param) =>
+        ['stream', 'response_format', 'tools', 'tool_choice'].includes(
+          param.name
+        )
+      ),
+    ]
+  }
   const cat = apiCategoryOf(model)
   if (cat === 'reasoning') return REASONING_PARAMS
   if (cat === 'embedding') return EMBEDDING_PARAMS
@@ -807,6 +832,7 @@ export type RateLimit = {
 
 /** Build per-group RPM / TPM / RPD limits for the model. */
 export function buildRateLimits(model: PricingModel): RateLimit[] {
+  if (model.model_name === 'gpt-6.3-astra') return []
   const groups = (model.enable_groups ?? []).filter((g) => g && g !== 'auto')
   const targets = groups.length > 0 ? groups : ['default']
   const cat = apiCategoryOf(model)

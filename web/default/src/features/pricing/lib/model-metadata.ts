@@ -306,6 +306,7 @@ function inferReleaseAndCutoff(rand: () => number): {
 
 export type ModelMetadata = {
   context_length: number
+  max_input_tokens?: number
   max_output_tokens: number
   knowledge_cutoff: string
   release_date: string
@@ -321,6 +322,30 @@ export type ModelMetadata = {
  */
 export function inferModelMetadata(model: PricingModel): ModelMetadata {
   const name = model.model_name || ''
+  // https://developers.openai.com/api/docs/models/gpt-6.3-astra
+  if (name === 'gpt-6.3-astra') {
+    return {
+      context_length: model.context_length ?? 1_050_000,
+      max_input_tokens: model.max_input_tokens ?? 922_000,
+      max_output_tokens: model.max_output_tokens ?? 128_000,
+      knowledge_cutoff: model.knowledge_cutoff ?? '2026-05-18',
+      release_date: model.release_date ?? '2026-12-11',
+      parameter_count: model.parameter_count ?? '',
+      input_modalities: model.input_modalities ?? ['text', 'image', 'audio'],
+      output_modalities: model.output_modalities ?? ['text'],
+      capabilities: model.capabilities ?? [
+        'reasoning',
+        'vision',
+        'streaming',
+        'function_calling',
+        'structured_output',
+        'tools',
+        'web_search',
+        'code_interpreter',
+        'caching',
+      ],
+    }
+  }
   const rand = seededRandom(hashStringToSeed(name))
   const tags = parseModelTags(model.tags)
   const endpoints = model.supported_endpoint_types || []
@@ -350,7 +375,7 @@ export function inferModelMetadata(model: PricingModel): ModelMetadata {
 }
 
 const TOKEN_FORMAT = new Intl.NumberFormat(undefined, {
-  maximumFractionDigits: 1,
+  maximumFractionDigits: 2,
 })
 
 /** Format a token count compactly: 128_000 → "128K", 1_000_000 → "1M". */

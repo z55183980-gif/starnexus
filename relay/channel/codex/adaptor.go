@@ -62,6 +62,7 @@ func (a *Adaptor) ConvertEmbeddingRequest(c *gin.Context, info *relaycommon.Rela
 }
 
 func (a *Adaptor) ConvertOpenAIResponsesRequest(c *gin.Context, info *relaycommon.RelayInfo, request dto.OpenAIResponsesRequest) (any, error) {
+	openai.NormalizeAstraReasoning(&request)
 	isCompact := info != nil && info.RelayMode == relayconstant.RelayModeResponsesCompact
 	hadClientInstructions := len(request.Instructions) > 0
 

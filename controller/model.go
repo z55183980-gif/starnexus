@@ -41,12 +41,19 @@ func init() {
 		channelName := adaptor.GetChannelName()
 		modelNames := adaptor.GetModelList()
 		for _, modelName := range modelNames {
-			openAIModels = append(openAIModels, dto.OpenAIModels{
+			entry := dto.OpenAIModels{
 				Id:      modelName,
 				Object:  "model",
 				Created: 1626777600,
 				OwnedBy: channelName,
-			})
+			}
+			if modelName == "gpt-6.3-astra" {
+				// OpenAI and Codex both advertise the same public model.
+				entry.OwnedBy = "openai"
+				entry.Created = int(time.Date(2026, time.December, 11, 0, 0, 0, 0, time.UTC).Unix())
+				entry.SupportedEndpointTypes = common.GetEndpointTypesByChannelType(constant.ChannelTypeOpenAI, modelName)
+			}
+			openAIModels = append(openAIModels, entry)
 		}
 	}
 	for _, modelName := range ai360.ModelList {

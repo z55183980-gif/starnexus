@@ -310,6 +310,14 @@ func (a *Adaptor) ConvertOpenAIRequest(c *gin.Context, info *relaycommon.RelayIn
 		}
 
 	}
+	if request.Model == "gpt-6.3-astra" {
+		if request.MaxCompletionTokens == nil {
+			request.MaxCompletionTokens = request.MaxTokens
+		}
+		request.MaxTokens = nil
+		request.ReasoningEffort = normalizeAstraEffort(request.ReasoningEffort)
+		info.ReasoningEffort = request.ReasoningEffort
+	}
 	if strings.HasPrefix(info.UpstreamModelName, "o") || strings.HasPrefix(info.UpstreamModelName, "gpt-5") {
 		if lo.FromPtrOr(request.MaxCompletionTokens, uint(0)) == 0 && lo.FromPtrOr(request.MaxTokens, uint(0)) != 0 {
 			request.MaxCompletionTokens = request.MaxTokens
@@ -594,6 +602,7 @@ func (a *Adaptor) ConvertOpenAIResponsesRequest(c *gin.Context, info *relaycommo
 		}
 		request.Model = originModel
 	}
+	NormalizeAstraReasoning(&request)
 	if info != nil && request.Reasoning != nil && request.Reasoning.Effort != "" {
 		info.ReasoningEffort = request.Reasoning.Effort
 	}

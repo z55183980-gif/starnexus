@@ -154,6 +154,24 @@ func pricingByModelName(pricings []model.Pricing) map[string]model.Pricing {
 	return byName
 }
 
+func TestGPT63AstraCatalog(t *testing.T) {
+	const name = "gpt-6.3-astra"
+	require.Contains(t, channelId2Models[constant.ChannelTypeOpenAI], name)
+	require.Contains(t, channelId2Models[constant.ChannelTypeCodex], name)
+	require.ElementsMatch(t, []constant.EndpointType{constant.EndpointTypeOpenAI, constant.EndpointTypeOpenAIResponse},
+		common.GetEndpointTypesByChannelType(constant.ChannelTypeOpenAI, name))
+
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	ctx.Params = gin.Params{{Key: "model", Value: name}}
+	RetrieveModel(ctx, constant.ChannelTypeOpenAI)
+	var result dto.OpenAIModels
+	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &result))
+	require.Equal(t, name, result.Id)
+	require.Equal(t, "openai", result.OwnedBy)
+	require.Contains(t, result.SupportedEndpointTypes, constant.EndpointTypeOpenAIResponse)
+}
+
 func TestListModelsIncludesTieredBillingModel(t *testing.T) {
 	withSelfUseModeDisabled(t)
 	withTieredBillingConfig(t, map[string]string{

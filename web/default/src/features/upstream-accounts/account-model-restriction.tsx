@@ -40,6 +40,7 @@ export type AccountModelRestrictionMode = 'whitelist' | 'mapping'
 export type AccountModelMapping = { from: string; to: string }
 
 export const openAIAccountModels = [
+  'gpt-6.3-astra',
   'gpt-6.2-astra',
   'gpt-6.2-sol',
   'gpt-6.1-sol',

@@ -8,6 +8,9 @@ import (
 
 func TestGPT6PricingDefaults(t *testing.T) {
 	InitRatioSettings()
+	writeRatio, ok := GetCreateCacheRatio("gpt-6.3-astra")
+	require.True(t, ok)
+	require.Equal(t, 1.25, writeRatio)
 	for _, tc := range []struct {
 		model string
 		input float64
@@ -16,6 +19,7 @@ func TestGPT6PricingDefaults(t *testing.T) {
 		{"gpt-6.1-terra", 1},
 		{"gpt-6.2-astra", 8},
 		{"gpt-6.2-sol", 2},
+		{"gpt-6.3-astra", 8},
 	} {
 		t.Run(tc.model, func(t *testing.T) {
 			ratio, ok := modelRatioMap.Get(tc.model)

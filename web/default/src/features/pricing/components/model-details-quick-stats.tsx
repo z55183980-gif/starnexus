@@ -55,7 +55,9 @@ function buildStats(
       icon: Layers,
       label: t('Context'),
       value: formatTokenCount(metadata.context_length),
-      hint: t('Maximum input window'),
+      hint: metadata.max_input_tokens
+        ? `${t('Maximum input window')} ${formatTokenCount(metadata.max_input_tokens)}`
+        : t('Maximum input window'),
     },
   ]
 

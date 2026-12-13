@@ -53,6 +53,33 @@ func TestPreparePassthroughRequestBodyAppliesAccountMappingAndChannelPolicy(t *t
 	require.False(t, gjson.GetBytes(data, "store").Exists())
 }
 
+func TestAstraAccountPassthrough(t *testing.T) {
+	for _, tc := range []struct {
+		mode       int
+		body, path string
+	}{
+		{relayconstant.RelayModeChatCompletions, `{"model":"alias","reasoning_effort":"none","extra":false}`, "reasoning_effort"},
+		{relayconstant.RelayModeResponses, `{"model":"alias","reasoning":{"effort":"minimal"},"extra":false}`, "reasoning.effort"},
+	} {
+		ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+		ctx.Request = httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tc.body))
+		t.Cleanup(func() { common.CleanupBodyStorage(ctx) })
+		common.SetContextKey(ctx, constant.ContextKeyUpstreamAccountMappedModel, "gpt-6.3-astra")
+		info := &relaycommon.RelayInfo{RelayMode: tc.mode, ChannelMeta: &relaycommon.ChannelMeta{
+			ChannelSetting: dto.ChannelSettings{AccountPassThroughBodyEnabled: true},
+		}}
+		reader, closer, apiErr := preparePassthroughRequestBody(ctx, info)
+		require.Nil(t, apiErr)
+		if closer != nil {
+			defer closer.Close()
+		}
+		data, err := io.ReadAll(reader)
+		require.NoError(t, err)
+		require.Equal(t, "low", gjson.GetBytes(data, tc.path).String())
+		require.Equal(t, "false", gjson.GetBytes(data, "extra").Raw)
+	}
+}
+
 func TestPreparePassthroughRequestBodyKeepsExplicitChannelBypass(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	raw := `{"model":"public-model","service_tier":"priority","input":[{"type":"reasoning","id":"item_explicit_bypass"},{"type":"message","id":"item_explicit_message","role":"assistant","content":"preserve id"},{"role":"system","content":"preserve exactly"}]}`

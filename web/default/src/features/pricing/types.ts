@@ -66,6 +66,7 @@ export type PricingModel = {
    * fallback rather than the source of truth.
    */
   context_length?: number
+  max_input_tokens?: number
   max_output_tokens?: number
   knowledge_cutoff?: string
   release_date?: string
