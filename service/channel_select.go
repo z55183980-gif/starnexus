@@ -107,7 +107,10 @@ func ChannelFilterForContext(c *gin.Context, requestPath string, modelName strin
 		if requiredChannelID > 0 && (channel == nil || channel.Id != requiredChannelID) {
 			return false
 		}
-		return ChannelSupportsRequestPath(channel, requestPath, modelName)
+		if !ChannelSupportsRequestPath(channel, requestPath, modelName) {
+			return false
+		}
+		return ChannelAllowsClaudeClientOrCanRedirect(c, channel, requestPath, modelName)
 	}
 }
 

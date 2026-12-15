@@ -110,6 +110,8 @@ export interface ChannelOtherSettings {
   claude_beta_query?: boolean
   claude_session_metadata?: boolean
   claude_messages_only?: boolean
+  claude_client_limit_mode?: 'off' | 'header_only' | 'header_and_body'
+  claude_allowed_clients?: string[]
   probe_redirect_channel_id?: number
   upstream_model_update_check_enabled?: boolean
   upstream_model_update_auto_sync_enabled?: boolean

@@ -3,7 +3,6 @@ package middleware
 import (
 	"fmt"
 	"io"
-	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -11,7 +10,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
-	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/types"
 
 	"github.com/gin-gonic/gin"
@@ -147,15 +146,6 @@ func probeTextRunes(value gjson.Result) (int, bool) {
 	return total, true
 }
 
-func channelServesModel(channel *model.Channel, modelName string) bool {
-	models := channel.GetModels()
-	if slices.Contains(models, modelName) {
-		return true
-	}
-	matchName := ratio_setting.FormatMatchingModelName(modelName)
-	return matchName != modelName && slices.Contains(models, matchName)
-}
-
 // probeRedirectTarget returns the channel a detected probe should use instead
 // of source, or nil when the request stays on source.
 func probeRedirectTarget(c *gin.Context, source *model.Channel, modelName string, filter func(*model.Channel) bool) *model.Channel {
@@ -182,7 +172,7 @@ func probeRedirectTarget(c *gin.Context, source *model.Channel, modelName string
 		logger.LogWarn(c, fmt.Sprintf("probe redirect skipped: redirect channel #%d does not support %s", targetID, c.Request.URL.Path))
 		return nil
 	}
-	if !channelServesModel(target, modelName) {
+	if !service.ChannelServesModel(target, modelName) {
 		logger.LogWarn(c, fmt.Sprintf("probe redirect skipped: redirect channel #%d does not list model %s", targetID, modelName))
 		return nil
 	}
@@ -192,6 +182,32 @@ func probeRedirectTarget(c *gin.Context, source *model.Channel, modelName string
 func markProbeRedirect(c *gin.Context, source *model.Channel, target *model.Channel) {
 	common.SetContextKey(c, constant.ContextKeyProbeRedirectSourceChannelId, source.Id)
 	logger.LogInfo(c, fmt.Sprintf("probe redirect: channel #%d -> #%d", source.Id, target.Id))
+}
+
+func markClaudeClientRedirect(c *gin.Context, source *model.Channel, target *model.Channel, res service.ClaudeClientLimitResult) {
+	common.SetContextKey(c, constant.ContextKeyClaudeClientRedirected, true)
+	common.SetContextKey(c, constant.ContextKeyClaudeClientLimitAdminInfo, map[string]interface{}{
+		"action":            "redirected",
+		"client_type":       res.ClientType,
+		"mode":              res.Mode,
+		"reason":            res.Reason,
+		"source_channel_id": source.Id,
+		"target_channel_id": target.Id,
+	})
+	logger.LogInfo(c, fmt.Sprintf("claude client redirect: channel #%d -> #%d (client=%s, mode=%s, reason=%s)",
+		source.Id, target.Id, res.ClientType, res.Mode, res.Reason))
+}
+
+func recordClaudeClientAllowed(c *gin.Context, channel *model.Channel, res service.ClaudeClientLimitResult) {
+	if !res.Enabled || !res.Allowed || channel == nil {
+		return
+	}
+	common.SetContextKey(c, constant.ContextKeyClaudeClientLimitAdminInfo, map[string]interface{}{
+		"action":      "allowed",
+		"client_type": res.ClientType,
+		"mode":        res.Mode,
+		"channel_id":  channel.Id,
+	})
 }
 
 // ArmProbeRedirectFallback schedules the one-time return to the source

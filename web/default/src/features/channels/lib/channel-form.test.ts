@@ -183,6 +183,71 @@ describe('Probe redirect channel setting', () => {
       undefined
     )
   })
+
+  test('round-trips and strips Claude client whitelist settings by channel type', () => {
+    const defaults = transformChannelToFormDefaults({
+      id: 92,
+      name: 'Claude测试-V3.0',
+      type: 14,
+      key: '',
+      credential_source: 'channel_key',
+      status: 1,
+      created_time: 0,
+      test_time: 0,
+      response_time: 0,
+      balance: 0,
+      balance_updated_time: 0,
+      models: 'claude-opus-5-5',
+      group: '满血CLAUDE优惠',
+      used_quota: 0,
+      other: '',
+      other_info: '',
+      remark: '',
+      max_input_tokens: 0,
+      channel_info: {
+        is_multi_key: false,
+        multi_key_size: 0,
+        multi_key_polling_index: 0,
+        multi_key_mode: 'random',
+      },
+      settings: JSON.stringify({
+        claude_client_limit_mode: 'header_only',
+        claude_allowed_clients: ['cli', 'claude-desktop-3p'],
+        probe_redirect_channel_id: 15,
+      }),
+    })
+    assert.equal(defaults.claude_client_limit_mode, 'header_only')
+    assert.deepEqual(defaults.claude_allowed_clients, [
+      'cli',
+      'claude-desktop-3p',
+    ])
+    assert.equal(defaults.probe_redirect_channel_id, 15)
+
+    const updated = transformFormDataToUpdatePayload(
+      {
+        ...defaults,
+        claude_client_limit_mode: 'header_and_body',
+        claude_allowed_clients: ['cli', 'local-agent'],
+      },
+      92
+    )
+    const parsed = JSON.parse(updated.settings || '{}')
+    assert.equal(parsed.claude_client_limit_mode, 'header_and_body')
+    assert.deepEqual(parsed.claude_allowed_clients, ['cli', 'local-agent'])
+    assert.equal(parsed.probe_redirect_channel_id, 15)
+
+    const stripped = transformFormDataToUpdatePayload(
+      {
+        ...defaults,
+        type: 1,
+        claude_client_limit_mode: 'header_only',
+      },
+      92
+    )
+    const strippedSettings = JSON.parse(stripped.settings || '{}')
+    assert.equal('claude_client_limit_mode' in strippedSettings, false)
+    assert.equal('claude_allowed_clients' in strippedSettings, false)
+  })
 })
 
 describe('DoubaoVideo2.0 material settings', () => {

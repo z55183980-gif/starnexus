@@ -87,6 +87,13 @@ func Distribute() func(c *gin.Context) {
 				abortWithOpenAiMessage(c, http.StatusBadRequest, i18n.T(c, i18n.MsgDistributorChannelEndpointUnsupported, map[string]any{"Path": c.Request.URL.Path}), types.ErrorCodeInvalidRequest)
 				return
 			}
+			if res := service.EvaluateClaudeClientLimit(c, channel); res.Enabled {
+				if !res.Allowed {
+					abortWithOpenAiMessage(c, http.StatusForbidden, claudeClientNotAllowedMessage(c, common.GetContextKeyString(c, constant.ContextKeyUsingGroup), modelRequest.Model, res.ClientType), types.ErrorCodeAccessDenied)
+					return
+				}
+				recordClaudeClientAllowed(c, channel, res)
+			}
 		} else {
 			// Select a channel for the user
 			// check token model mapping
@@ -193,18 +200,35 @@ func Distribute() func(c *gin.Context) {
 							}), types.ErrorCodeInvalidRequest)
 							return
 						}
+						if blocked, clientType := service.IsBlockedByClaudeClientLimit(c, usingGroup, modelRequest.Model, c.Request.URL.Path); blocked {
+							abortWithOpenAiMessage(c, http.StatusForbidden, claudeClientNotAllowedMessage(c, usingGroup, modelRequest.Model, clientType), types.ErrorCodeAccessDenied)
+							return
+						}
 						abortWithOpenAiMessage(c, http.StatusServiceUnavailable, i18n.T(c, i18n.MsgDistributorNoAvailableChannel, map[string]any{"Group": usingGroup, "Model": modelRequest.Model}), types.ErrorCodeModelNotFound)
 						return
 					}
 				}
 			}
 		}
-		probeRedirected := false
+		redirected := false
 		if !ok && shouldSelectChannel && channel != nil {
-			if target := probeRedirectTarget(c, channel, modelRequest.Model, channelFilter); target != nil {
-				markProbeRedirect(c, channel, target)
+			clientRes := service.EvaluateClaudeClientLimit(c, channel)
+			if clientRes.Enabled && !clientRes.Allowed {
+				target := service.ResolveClaudeClientRedirectTarget(c, channel, c.Request.URL.Path, modelRequest.Model)
+				if target == nil {
+					abortWithOpenAiMessage(c, http.StatusForbidden, claudeClientNotAllowedMessage(c, common.GetContextKeyString(c, constant.ContextKeyUsingGroup), modelRequest.Model, clientRes.ClientType), types.ErrorCodeAccessDenied)
+					return
+				}
+				markClaudeClientRedirect(c, channel, target, clientRes)
 				channel = target
-				probeRedirected = true
+				redirected = true
+			} else {
+				recordClaudeClientAllowed(c, channel, clientRes)
+				if target := probeRedirectTarget(c, channel, modelRequest.Model, channelFilter); target != nil {
+					markProbeRedirect(c, channel, target)
+					channel = target
+					redirected = true
+				}
 			}
 		}
 		common.SetContextKey(c, constant.ContextKeyRequestStartTime, time.Now())
@@ -224,8 +248,8 @@ func Distribute() func(c *gin.Context) {
 			defer ReleaseUpstreamAccountSelection(c)
 		}
 		c.Next()
-		// A redirected probe must not pin the conversation to the probe channel.
-		if channel != nil && !probeRedirected && c.Writer != nil && c.Writer.Status() < http.StatusBadRequest {
+		// Redirected probes and non-whitelisted clients must not pin conversation affinity.
+		if channel != nil && !redirected && c.Writer != nil && c.Writer.Status() < http.StatusBadRequest {
 			service.RecordChannelAffinity(c, channel.Id)
 		}
 	}
@@ -957,6 +981,17 @@ func claudeMessagesOnlyRejection(c *gin.Context, channel *model.Channel, modelNa
 	})
 }
 
+func claudeClientNotAllowedMessage(c *gin.Context, group string, modelName string, clientType string) string {
+	if strings.TrimSpace(clientType) == "" {
+		clientType = "unknown"
+	}
+	return i18n.T(c, i18n.MsgDistributorClaudeClientNotAllowed, map[string]any{
+		"Group":  group,
+		"Model":  ratio_setting.BaseModelFromCompactVirtualModel(modelName),
+		"Client": clientType,
+	})
+}
+
 // SelectChannelForModel selects and initializes a channel without reading an
 // HTTP request body. It is used by protocols whose model arrives after the
 // initial HTTP handshake, such as Responses WebSocket v2.
@@ -991,7 +1026,8 @@ func SelectChannelForModelFiltered(c *gin.Context, modelName string, protocolFil
 	}
 
 	eligible := func(channel *model.Channel) bool {
-		return (c.Request == nil || service.ChannelSupportsRequestPath(channel, c.Request.URL.Path, modelName)) &&
+		return (c.Request == nil || (service.ChannelSupportsRequestPath(channel, c.Request.URL.Path, modelName) &&
+			service.EvaluateClaudeClientLimit(c, channel).Allowed)) &&
 			(protocolFilter == nil || protocolFilter(channel))
 	}
 	var channel *model.Channel
@@ -1010,6 +1046,9 @@ func SelectChannelForModelFiltered(c *gin.Context, modelName string, protocolFil
 		if !eligible(channel) {
 			if msg := claudeMessagesOnlyRejection(c, channel, modelName); msg != "" {
 				return nil, types.NewErrorWithStatusCode(errors.New(msg), types.ErrorCodeInvalidRequest, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
+			}
+			if res := service.EvaluateClaudeClientLimit(c, channel); res.Enabled && !res.Allowed {
+				return nil, types.NewErrorWithStatusCode(errors.New(claudeClientNotAllowedMessage(c, common.GetContextKeyString(c, constant.ContextKeyUsingGroup), modelName, res.ClientType)), types.ErrorCodeAccessDenied, http.StatusForbidden, types.ErrOptionWithSkipRetry())
 			}
 			return nil, types.NewErrorWithStatusCode(errors.New("specific channel does not support the requested protocol"), types.ErrorCodeGetChannelFailed, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
 		}
@@ -1085,6 +1124,16 @@ func SelectChannelForModelFiltered(c *gin.Context, modelName string, protocolFil
 						http.StatusBadRequest,
 						types.ErrOptionWithSkipRetry(),
 					)
+				}
+				if c != nil && c.Request != nil {
+					if blocked, clientType := service.IsBlockedByClaudeClientLimit(c, usingGroup, modelName, c.Request.URL.Path); blocked {
+						return nil, types.NewErrorWithStatusCode(
+							errors.New(claudeClientNotAllowedMessage(c, usingGroup, modelName, clientType)),
+							types.ErrorCodeAccessDenied,
+							http.StatusForbidden,
+							types.ErrOptionWithSkipRetry(),
+						)
+					}
 				}
 				return nil, types.NewErrorWithStatusCode(fmt.Errorf("no available channel for group %s and model %s", selectGroup, modelName), types.ErrorCodeModelNotFound, http.StatusServiceUnavailable, types.ErrOptionWithSkipRetry())
 			}

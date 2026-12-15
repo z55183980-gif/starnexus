@@ -3654,6 +3654,15 @@
     "并确认自行承担部署": "confirm that I bear legal responsibility arising from deployment",
     "运营和收费行为产生的法律责任": "operation and charging behavior",
     "，": ", ",
-    "、": ", "
+    "、": ", ",
+    "官方 Claude 客户端白名单": "Official Claude client whitelist",
+    "关闭（不限制客户端）": "Disabled (allow all clients)",
+    "仅请求头白名单（推荐，辅助请求零误伤）": "Header whitelist (recommended, zero auxiliary false positives)",
+    "请求头 + 轻量请求体防伪": "Header + lightweight body anti-spoofing",
+    "仅允许白名单内的官方 Claude 客户端走本渠道；不符合白名单的请求会自动分流到下方转发渠道 ID（不回退本渠道），无可用分流渠道时直接返回 403": "Only allow whitelisted official Claude clients on this channel; non-whitelisted requests are diverted to the redirect channel ID below (never falling back here), or rejected with HTTP 403 if unavailable",
+    "允许的官方客户端": "Allowed official Claude clients",
+    "Claude 桌面端 Electron 探测": "Claude Desktop Electron probe",
+    "分流转发渠道 ID（探测 / 非白名单客户端）": "Redirect channel ID (probes & non-whitelisted clients)",
+    "统一分流目标渠道 ID：① 可用性探测请求会先发往该渠道，若输出前失败会回退本渠道重试一次；② 开启官方 Claude 客户端白名单时，非白名单请求会自动分流至此渠道（不回退本渠道）。留空或填 0 表示关闭": "Unified target channel ID: (1) availability probes are sent there first and fall back here once if that attempt fails before output; (2) when official Claude client whitelist is enabled, non-whitelisted requests are diverted there without falling back here. Leave empty or 0 to disable"
   }
 }

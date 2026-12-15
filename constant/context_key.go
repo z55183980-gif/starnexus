@@ -128,4 +128,12 @@ const (
 	// ContextKeyProbeRedirectFallbackChannelId is set when the redirected
 	// attempt failed and the next channel selection must use the source.
 	ContextKeyProbeRedirectFallbackChannelId ContextKey = "probe_redirect_fallback_channel_id"
+
+	// ContextKeyClaudeClientRedirected marks a request that was already
+	// redirected away from a client-restricted Claude channel so retries never
+	// loop back onto a restricted channel.
+	ContextKeyClaudeClientRedirected ContextKey = "claude_client_redirected"
+	// ContextKeyClaudeClientLimitAdminInfo stores admin-only Claude client
+	// identification and redirect metadata for consume/error logs.
+	ContextKeyClaudeClientLimitAdminInfo ContextKey = "claude_client_limit_admin_info"
 )

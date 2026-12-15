@@ -2445,7 +2445,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "相关项目",
     "footer.defaultCopyright": "版权所有。",
-    "footer.new\u0061pi.projectAttributionSuffix": "版权所有，由项目贡献者设计与开发。",
+    "footer.newapi.projectAttributionSuffix": "版权所有，由项目贡献者设计与开发。",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "对于 2025 年 5 月 10 日之后添加的渠道，在部署时无需从模型名称中移除 \".\"",
     "For example: material uploader": "例如：素材上传工具",
     "For large root Responses requests without a stable session key, derive an opaque affinity candidate from a bounded request prefix. Observe mode never changes routing.": "对于缺少稳定会话键的大型 Responses 根请求，基于有限长度的请求前缀生成不透明的粘性候选键。观察模式不会改变路由。",
@@ -6160,6 +6160,20 @@
     "Zhipu V4": "智谱 V4",
     "Zoom": "缩放",
     "ZQBAPI": "ZQBAPI",
-    "ZQBAPI material settings": "ZQBAPI 素材设置"
+    "ZQBAPI material settings": "ZQBAPI 素材设置",
+    "Official Claude client whitelist": "官方 Claude 客户端白名单",
+    "Disabled (allow all clients)": "关闭（不限制客户端）",
+    "Header whitelist (recommended, zero auxiliary false positives)": "仅请求头白名单（推荐，辅助请求零误伤）",
+    "Header + lightweight body anti-spoofing": "请求头 + 轻量请求体防伪",
+    "Only allow selected official Claude clients on this channel; non-whitelisted requests are automatically routed to the redirect channel ID below (never falling back here), or rejected with HTTP 403 if no redirect or fallback channel is available": "仅允许白名单内的官方 Claude 客户端走本渠道；不符合白名单的请求会自动分流到下方转发渠道 ID（不回退本渠道），若无可用分流或备用渠道则返回 403",
+    "Allowed official Claude clients": "允许的官方客户端",
+    "Claude Code CLI": "Claude Code CLI",
+    "Claude Desktop Code": "Claude 桌面版 Code",
+    "Claude Desktop Local Agent": "Claude 桌面版 Local Agent",
+    "Claude Desktop Electron probe": "Claude 桌面端 Electron 探测",
+    "Claude VSCode": "Claude VSCode 插件",
+    "Keep at least one client selected. Official CLI, Desktop Code, Local Agent and Electron probe are enabled by default": "至少保留一项。默认放行官方 CLI、桌面版 Code、桌面版 Local Agent 及 Electron 探测",
+    "Redirect channel ID (probes & non-whitelisted clients)": "分流转发渠道 ID（探测 / 非白名单客户端）",
+    "Unified target channel ID for diverting traffic away from this channel: (1) availability probes are sent there first and fall back here once if that attempt fails before output; (2) when official Claude client whitelist is enabled, non-whitelisted requests are diverted there without falling back here. Leave empty or 0 to disable": "统一分流目标渠道 ID：① 可用性探测请求（非流式、max_tokens ≤ 64、无工具、仅一条简短用户消息）先发往该渠道，若输出前失败回退本渠道一次；② 开启官方 Claude 客户端白名单时，非白名单请求自动分流至此渠道（不回退本渠道）。留空或填 0 表示关闭"
   }
 }

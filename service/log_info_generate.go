@@ -154,6 +154,11 @@ func GenerateTextOtherInfo(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, m
 			adminInfo["context_compaction"] = info
 		}
 	}
+	if v, ok := common.GetContextKey(ctx, constant.ContextKeyClaudeClientLimitAdminInfo); ok {
+		if info, ok := v.(map[string]interface{}); ok && len(info) > 0 {
+			adminInfo["claude_client_limit"] = info
+		}
+	}
 	AppendCodexInputRepairAdminInfo(ctx, adminInfo)
 	AppendResponsesHTTPReplayCanonicalizationAdminInfo(ctx, adminInfo)
 	AppendCodexStructuredOutputCompatAdminInfo(ctx, adminInfo)

@@ -2445,7 +2445,7 @@
     "footer.columns.related.links.oneApi": "1つのAPI",
     "footer.columns.related.title": "関連プロジェクト",
     "footer.defaultCopyright": "すべての権利を留保します。",
-    "footer.new\u0061pi.projectAttributionSuffix": "すべての権利を留保します。プロジェクトコントリビューターにより設計・開発されています。",
+    "footer.newapi.projectAttributionSuffix": "すべての権利を留保します。プロジェクトコントリビューターにより設計・開発されています。",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "2025 年 5 月 10 日以降に追加されたチャネルの場合、デプロイ時にモデル名から「.」を削除する必要はありません",
     "For example: material uploader": "例：素材アップローダー",
     "For large root Responses requests without a stable session key, derive an opaque affinity candidate from a bounded request prefix. Observe mode never changes routing.": "安定したセッションキーがない大きなルート Responses リクエストでは、長さを制限したリクエストプレフィックスから不透明なアフィニティ候補を生成します。観察モードはルーティングを変更しません。",
@@ -6160,6 +6160,20 @@
     "Zhipu V4": "Zhipu V 4",
     "Zoom": "ズーム",
     "ZQBAPI": "ZQBAPI",
-    "ZQBAPI material settings": "ZQBAPI 素材設定"
+    "ZQBAPI material settings": "ZQBAPI 素材設定",
+    "Official Claude client whitelist": "Official Claude client whitelist",
+    "Disabled (allow all clients)": "Disabled (allow all clients)",
+    "Header whitelist (recommended, zero auxiliary false positives)": "Header whitelist (recommended, zero auxiliary false positives)",
+    "Header + lightweight body anti-spoofing": "Header + lightweight body anti-spoofing",
+    "Only allow selected official Claude clients on this channel; non-whitelisted requests are automatically routed to the redirect channel ID below (never falling back here), or rejected with HTTP 403 if no redirect or fallback channel is available": "Only allow selected official Claude clients on this channel; non-whitelisted requests are automatically routed to the redirect channel ID below (never falling back here), or rejected with HTTP 403 if no redirect or fallback channel is available",
+    "Allowed official Claude clients": "Allowed official Claude clients",
+    "Claude Code CLI": "Claude Code CLI",
+    "Claude Desktop Code": "Claude Desktop Code",
+    "Claude Desktop Local Agent": "Claude Desktop Local Agent",
+    "Claude Desktop Electron probe": "Claude Desktop Electron probe",
+    "Claude VSCode": "Claude VSCode",
+    "Keep at least one client selected. Official CLI, Desktop Code, Local Agent and Electron probe are enabled by default": "Keep at least one client selected. Official CLI, Desktop Code, Local Agent and Electron probe are enabled by default",
+    "Redirect channel ID (probes & non-whitelisted clients)": "Redirect channel ID (probes & non-whitelisted clients)",
+    "Unified target channel ID for diverting traffic away from this channel: (1) availability probes are sent there first and fall back here once if that attempt fails before output; (2) when official Claude client whitelist is enabled, non-whitelisted requests are diverted there without falling back here. Leave empty or 0 to disable": "Unified target channel ID for diverting traffic away from this channel: (1) availability probes are sent there first and fall back here once if that attempt fails before output; (2) when official Claude client whitelist is enabled, non-whitelisted requests are diverted there without falling back here. Leave empty or 0 to disable"
   }
 }

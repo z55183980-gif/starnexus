@@ -111,7 +111,11 @@ const channelFormBaseSchema = z.object({
   claude_beta_query: z.boolean().optional(), // Anthropic: beta query passthrough
   claude_session_metadata: z.boolean().optional(), // Anthropic: inject stable metadata.user_id
   claude_messages_only: z.boolean().optional(), // Anthropic: allow native /v1/messages only
-  probe_redirect_channel_id: z.number().int().min(0).optional(), // Anthropic: send availability probes to this channel first (0 = off)
+  claude_client_limit_mode: z
+    .enum(['off', 'header_only', 'header_and_body'])
+    .optional(), // Anthropic: official Claude client whitelist mode
+  claude_allowed_clients: z.array(z.string()).optional(), // Anthropic: allowed official Claude client types
+  probe_redirect_channel_id: z.number().int().min(0).optional(), // Anthropic: unified redirect channel ID for probes & non-whitelisted clients (0 = off)
   // Upstream model update settings (stored in settings JSON)
   upstream_model_update_check_enabled: z.boolean().optional(),
   upstream_model_update_auto_sync_enabled: z.boolean().optional(),
@@ -184,6 +188,51 @@ export type LocalAccountPoolChannelPreset = {
   active_count?: number
 }
 
+export const CLAUDE_CLIENT_LIMIT_MODES = [
+  'off',
+  'header_only',
+  'header_and_body',
+] as const
+
+export type ClaudeClientLimitMode = (typeof CLAUDE_CLIENT_LIMIT_MODES)[number]
+
+export const CLAUDE_ALLOWED_CLIENT_OPTIONS = [
+  { value: 'cli', labelKey: 'Claude Code CLI' },
+  { value: 'claude-desktop-3p', labelKey: 'Claude Desktop Code' },
+  { value: 'local-agent', labelKey: 'Claude Desktop Local Agent' },
+  { value: 'claude-desktop-electron', labelKey: 'Claude Desktop Electron probe' },
+  { value: 'claude-vscode', labelKey: 'Claude VSCode' },
+] as const
+
+export const DEFAULT_CLAUDE_ALLOWED_CLIENTS: string[] = [
+  'cli',
+  'claude-desktop-3p',
+  'local-agent',
+  'claude-desktop-electron',
+]
+
+const VALID_CLAUDE_ALLOWED_CLIENT_SET = new Set<string>(
+  CLAUDE_ALLOWED_CLIENT_OPTIONS.map((item) => item.value)
+)
+
+function normalizeClaudeClientLimitMode(value: unknown): ClaudeClientLimitMode {
+  if (value === 'header_only' || value === 'header_and_body') return value
+  return 'off'
+}
+
+function normalizeClaudeAllowedClients(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const item of value) {
+    const key = String(item || '').trim().toLowerCase()
+    if (!VALID_CLAUDE_ALLOWED_CLIENT_SET.has(key) || seen.has(key)) continue
+    seen.add(key)
+    out.push(key)
+  }
+  return out
+}
+
 // ============================================================================
 // Default Form Values
 // ============================================================================
@@ -243,6 +292,8 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   claude_beta_query: false,
   claude_session_metadata: false,
   claude_messages_only: false,
+  claude_client_limit_mode: 'off',
+  claude_allowed_clients: [...DEFAULT_CLAUDE_ALLOWED_CLIENTS],
   probe_redirect_channel_id: 0,
   upstream_model_update_check_enabled: false,
   upstream_model_update_auto_sync_enabled: false,
@@ -359,6 +410,8 @@ export function transformChannelToFormDefaults(
   let claudeBetaQuery = false
   let claudeSessionMetadata = false
   let claudeMessagesOnly = false
+  let claudeClientLimitMode: ClaudeClientLimitMode = 'off'
+  let claudeAllowedClients: string[] = [...DEFAULT_CLAUDE_ALLOWED_CLIENTS]
   let probeRedirectChannelId = 0
   let upstreamModelUpdateCheckEnabled = false
   let upstreamModelUpdateAutoSyncEnabled = false
@@ -388,6 +441,16 @@ export function transformChannelToFormDefaults(
       claudeBetaQuery = parsed.claude_beta_query === true
       claudeSessionMetadata = parsed.claude_session_metadata === true
       claudeMessagesOnly = parsed.claude_messages_only === true
+      claudeClientLimitMode = normalizeClaudeClientLimitMode(
+        parsed.claude_client_limit_mode
+      )
+      const parsedAllowedClients = normalizeClaudeAllowedClients(
+        parsed.claude_allowed_clients
+      )
+      claudeAllowedClients =
+        parsedAllowedClients.length > 0
+          ? parsedAllowedClients
+          : [...DEFAULT_CLAUDE_ALLOWED_CLIENTS]
       probeRedirectChannelId =
         typeof parsed.probe_redirect_channel_id === 'number' &&
         parsed.probe_redirect_channel_id > 0
@@ -473,6 +536,8 @@ export function transformChannelToFormDefaults(
     claude_beta_query: claudeBetaQuery,
     claude_session_metadata: claudeSessionMetadata,
     claude_messages_only: claudeMessagesOnly,
+    claude_client_limit_mode: claudeClientLimitMode,
+    claude_allowed_clients: claudeAllowedClients,
     probe_redirect_channel_id: probeRedirectChannelId,
     allow_safety_identifier: allowSafetyIdentifier,
     upstream_model_update_check_enabled: upstreamModelUpdateCheckEnabled,
@@ -610,7 +675,7 @@ function buildSettingsJSON(formData: ChannelFormValues): string {
       delete settingsObj.allow_inference_geo
   }
 
-  // Anthropic (type 14): claude_beta_query, claude_session_metadata, claude_messages_only, probe_redirect_channel_id, allow_inference_geo, allow_speed
+  // Anthropic (type 14): claude_beta_query, claude_session_metadata, claude_messages_only, claude_client_limit_mode, claude_allowed_clients, probe_redirect_channel_id, allow_inference_geo, allow_speed
   if (formData.type === 14) {
     settingsObj.allow_inference_geo = formData.allow_inference_geo === true
     settingsObj.allow_speed = formData.allow_speed === true
@@ -620,6 +685,22 @@ function buildSettingsJSON(formData: ChannelFormValues): string {
     settingsObj.claude_session_metadata =
       formData.claude_session_metadata === true
     settingsObj.claude_messages_only = formData.claude_messages_only === true
+    const clientLimitMode = normalizeClaudeClientLimitMode(
+      formData.claude_client_limit_mode
+    )
+    if (clientLimitMode !== 'off') {
+      settingsObj.claude_client_limit_mode = clientLimitMode
+      const allowedClients = normalizeClaudeAllowedClients(
+        formData.claude_allowed_clients
+      )
+      settingsObj.claude_allowed_clients =
+        allowedClients.length > 0
+          ? allowedClients
+          : [...DEFAULT_CLAUDE_ALLOWED_CLIENTS]
+    } else {
+      delete settingsObj.claude_client_limit_mode
+      delete settingsObj.claude_allowed_clients
+    }
     const probeRedirectChannelId = Math.trunc(
       Number(formData.probe_redirect_channel_id) || 0
     )
@@ -636,6 +717,10 @@ function buildSettingsJSON(formData: ChannelFormValues): string {
       delete settingsObj.claude_session_metadata
     if ('claude_messages_only' in settingsObj)
       delete settingsObj.claude_messages_only
+    if ('claude_client_limit_mode' in settingsObj)
+      delete settingsObj.claude_client_limit_mode
+    if ('claude_allowed_clients' in settingsObj)
+      delete settingsObj.claude_allowed_clients
     if ('probe_redirect_channel_id' in settingsObj)
       delete settingsObj.probe_redirect_channel_id
   }

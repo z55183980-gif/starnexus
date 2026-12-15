@@ -212,6 +212,8 @@ const EditChannelModal = (props) => {
     claude_beta_query: false,
     claude_session_metadata: false,
     claude_messages_only: false,
+    claude_client_limit_mode: 'off',
+    claude_allowed_clients: ['cli', 'claude-desktop-3p', 'local-agent', 'claude-desktop-electron'],
     probe_redirect_channel_id: 0,
     upstream_model_update_check_enabled: false,
     upstream_model_update_auto_sync_enabled: false,
@@ -935,6 +937,16 @@ const EditChannelModal = (props) => {
           data.claude_beta_query = parsedSettings.claude_beta_query || false;
           data.claude_session_metadata = parsedSettings.claude_session_metadata || false;
           data.claude_messages_only = parsedSettings.claude_messages_only || false;
+          data.claude_client_limit_mode =
+            parsedSettings.claude_client_limit_mode === 'header_only' ||
+            parsedSettings.claude_client_limit_mode === 'header_and_body'
+              ? parsedSettings.claude_client_limit_mode
+              : 'off';
+          data.claude_allowed_clients =
+            Array.isArray(parsedSettings.claude_allowed_clients) &&
+            parsedSettings.claude_allowed_clients.length > 0
+              ? parsedSettings.claude_allowed_clients
+              : ['cli', 'claude-desktop-3p', 'local-agent', 'claude-desktop-electron'];
           data.probe_redirect_channel_id =
             Number(parsedSettings.probe_redirect_channel_id) > 0
               ? Number(parsedSettings.probe_redirect_channel_id)
@@ -971,6 +983,8 @@ const EditChannelModal = (props) => {
           data.claude_beta_query = false;
           data.claude_session_metadata = false;
           data.claude_messages_only = false;
+          data.claude_client_limit_mode = 'off';
+          data.claude_allowed_clients = ['cli', 'claude-desktop-3p', 'local-agent', 'claude-desktop-electron'];
           data.probe_redirect_channel_id = 0;
           data.upstream_model_update_check_enabled = false;
           data.upstream_model_update_auto_sync_enabled = false;
@@ -992,6 +1006,8 @@ const EditChannelModal = (props) => {
         data.claude_beta_query = false;
         data.claude_session_metadata = false;
         data.claude_messages_only = false;
+        data.claude_client_limit_mode = 'off';
+        data.claude_allowed_clients = ['cli', 'claude-desktop-3p', 'local-agent', 'claude-desktop-electron'];
         data.probe_redirect_channel_id = 0;
         data.upstream_model_update_check_enabled = false;
         data.upstream_model_update_auto_sync_enabled = false;
@@ -1081,6 +1097,7 @@ const EditChannelModal = (props) => {
         data.claude_beta_query ||
         data.claude_session_metadata ||
         data.claude_messages_only ||
+        (data.claude_client_limit_mode && data.claude_client_limit_mode !== 'off') ||
         Number(data.probe_redirect_channel_id) > 0 ||
         data.system_prompt_override;
       if (hasAdvancedValues) {
@@ -1847,6 +1864,22 @@ const EditChannelModal = (props) => {
         settings.claude_beta_query = localInputs.claude_beta_query === true;
         settings.claude_session_metadata = localInputs.claude_session_metadata === true;
         settings.claude_messages_only = localInputs.claude_messages_only === true;
+        const clientLimitMode =
+          localInputs.claude_client_limit_mode === 'header_only' ||
+          localInputs.claude_client_limit_mode === 'header_and_body'
+            ? localInputs.claude_client_limit_mode
+            : 'off';
+        if (clientLimitMode !== 'off') {
+          settings.claude_client_limit_mode = clientLimitMode;
+          settings.claude_allowed_clients =
+            Array.isArray(localInputs.claude_allowed_clients) &&
+            localInputs.claude_allowed_clients.length > 0
+              ? localInputs.claude_allowed_clients
+              : ['cli', 'claude-desktop-3p', 'local-agent', 'claude-desktop-electron'];
+        } else {
+          delete settings.claude_client_limit_mode;
+          delete settings.claude_allowed_clients;
+        }
         const probeRedirectChannelId = Math.trunc(
           Number(localInputs.probe_redirect_channel_id) || 0,
         );
@@ -1859,6 +1892,12 @@ const EditChannelModal = (props) => {
     }
     if (localInputs.type !== 14 && 'claude_messages_only' in settings) {
       delete settings.claude_messages_only;
+    }
+    if (localInputs.type !== 14 && 'claude_client_limit_mode' in settings) {
+      delete settings.claude_client_limit_mode;
+    }
+    if (localInputs.type !== 14 && 'claude_allowed_clients' in settings) {
+      delete settings.claude_allowed_clients;
     }
     if (localInputs.type !== 14 && 'probe_redirect_channel_id' in settings) {
       delete settings.probe_redirect_channel_id;
@@ -1911,6 +1950,8 @@ const EditChannelModal = (props) => {
     delete localInputs.claude_beta_query;
     delete localInputs.claude_session_metadata;
     delete localInputs.claude_messages_only;
+    delete localInputs.claude_client_limit_mode;
+    delete localInputs.claude_allowed_clients;
     delete localInputs.probe_redirect_channel_id;
     delete localInputs.upstream_model_update_check_enabled;
     delete localInputs.upstream_model_update_auto_sync_enabled;
@@ -2584,7 +2625,21 @@ const EditChannelModal = (props) => {
                     <Form.Switch field='claude_beta_query' label={t('Claude 强制 beta=true')} checkedText={t('开')} uncheckedText={t('关')} onChange={(value) => handleChannelOtherSettingsChange('claude_beta_query', value)} extraText={t('开启后，该渠道请求 Claude 时将强制追加 ?beta=true（无需客户端手动传参）')} />
                     <Form.Switch field='claude_session_metadata' label={t('注入 Claude 会话标识')} checkedText={t('开')} uncheckedText={t('关')} onChange={(value) => handleChannelOtherSettingsChange('claude_session_metadata', value)} extraText={t('请求未携带 metadata.user_id 时注入按对话稳定的会话标识，使下游网关（如 Sub2API）保持粘性路由与缓存复用')} />
                     <Form.Switch field='claude_messages_only' label={t('仅允许 Claude 原生接口')} checkedText={t('开')} uncheckedText={t('关')} onChange={(value) => handleChannelOtherSettingsChange('claude_messages_only', value)} extraText={t('仅接受 /v1/messages 原生请求；OpenAI 兼容等非原生格式请求在选路时跳过该渠道，若分组内无其他可用渠道则直接返回 400 提示')} />
-                    <Form.InputNumber field='probe_redirect_channel_id' label={t('探测请求转发渠道 ID')} placeholder='0' min={0} precision={0} style={{ width: '100%' }} onNumberChange={(value) => handleChannelOtherSettingsChange('probe_redirect_channel_id', Math.max(0, Math.trunc(Number(value) || 0)))} extraText={t('选中本渠道的可用性探测请求（非流式、max_tokens ≤ 64、无工具、仅一条简短用户消息）会先发往该 ID 的渠道；若该次尝试在输出前失败，请求会回到本渠道重试一次。留空或填 0 表示关闭')} />
+                    <Form.Select field='claude_client_limit_mode' label={t('官方 Claude 客户端白名单')} style={{ width: '100%' }} optionList={[
+                      { value: 'off', label: t('关闭（不限制客户端）') },
+                      { value: 'header_only', label: t('仅请求头白名单（推荐，辅助请求零误伤）') },
+                      { value: 'header_and_body', label: t('请求头 + 轻量请求体防伪') },
+                    ]} onChange={(value) => handleChannelOtherSettingsChange('claude_client_limit_mode', value || 'off')} extraText={t('仅允许白名单内的官方 Claude 客户端走本渠道；不符合白名单的请求会自动分流到下方转发渠道 ID（不回退本渠道），无可用分流渠道时直接返回 403')} />
+                    {inputs.claude_client_limit_mode && inputs.claude_client_limit_mode !== 'off' && (
+                      <Form.Select field='claude_allowed_clients' label={t('允许的官方客户端')} multiple style={{ width: '100%' }} optionList={[
+                        { value: 'cli', label: 'Claude Code CLI' },
+                        { value: 'claude-desktop-3p', label: 'Claude Desktop Code' },
+                        { value: 'local-agent', label: 'Claude Desktop Local Agent' },
+                        { value: 'claude-desktop-electron', label: t('Claude 桌面端 Electron 探测') },
+                        { value: 'claude-vscode', label: 'Claude VSCode' },
+                      ]} onChange={(value) => handleChannelOtherSettingsChange('claude_allowed_clients', Array.isArray(value) && value.length > 0 ? value : ['cli', 'claude-desktop-3p', 'local-agent', 'claude-desktop-electron'])} />
+                    )}
+                    <Form.InputNumber field='probe_redirect_channel_id' label={t('分流转发渠道 ID（探测 / 非白名单客户端）')} placeholder='0' min={0} precision={0} style={{ width: '100%' }} onNumberChange={(value) => handleChannelOtherSettingsChange('probe_redirect_channel_id', Math.max(0, Math.trunc(Number(value) || 0)))} extraText={t('统一分流目标渠道 ID：① 可用性探测请求会先发往该渠道，若输出前失败会回退本渠道重试一次；② 开启官方 Claude 客户端白名单时，非白名单请求会自动分流至此渠道（不回退本渠道）。留空或填 0 表示关闭')} />
                     </>
                   )}
 

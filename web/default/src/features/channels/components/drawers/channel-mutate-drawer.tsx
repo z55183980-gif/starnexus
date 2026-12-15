@@ -142,6 +142,8 @@ import {
 import {
   channelFormSchema,
   channelsQueryKeys,
+  CLAUDE_ALLOWED_CLIENT_OPTIONS,
+  DEFAULT_CLAUDE_ALLOWED_CLIENTS,
   getChannelCreateDefaultValues,
   requiresChannelKeyForCreate,
   transformChannelToFormDefaults,
@@ -3723,11 +3725,134 @@ export function ChannelMutateDrawer({
 
                               <FormField
                                 control={form.control}
+                                name='claude_client_limit_mode'
+                                render={({ field }) => (
+                                  <FormItem className='space-y-2 px-4 py-3'>
+                                    <FormLabel className='text-sm'>
+                                      {t('Official Claude client whitelist')}
+                                    </FormLabel>
+                                    <FormControl>
+                                      <Select
+                                        value={field.value || 'off'}
+                                        onValueChange={(value) => {
+                                          field.onChange(value)
+                                          if (
+                                            value !== 'off' &&
+                                            !(
+                                              form.getValues(
+                                                'claude_allowed_clients'
+                                              ) || []
+                                            ).length
+                                          ) {
+                                            form.setValue(
+                                              'claude_allowed_clients',
+                                              [...DEFAULT_CLAUDE_ALLOWED_CLIENTS]
+                                            )
+                                          }
+                                        }}
+                                      >
+                                        <SelectTrigger className='w-full'>
+                                          <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                          <SelectItem value='off'>
+                                            {t('Disabled (allow all clients)')}
+                                          </SelectItem>
+                                          <SelectItem value='header_only'>
+                                            {t(
+                                              'Header whitelist (recommended, zero auxiliary false positives)'
+                                            )}
+                                          </SelectItem>
+                                          <SelectItem value='header_and_body'>
+                                            {t(
+                                              'Header + lightweight body anti-spoofing'
+                                            )}
+                                          </SelectItem>
+                                        </SelectContent>
+                                      </Select>
+                                    </FormControl>
+                                    <FormDescription>
+                                      {t(
+                                        'Only allow selected official Claude clients on this channel; non-whitelisted requests are automatically routed to the redirect channel ID below (never falling back here), or rejected with HTTP 403 if no redirect or fallback channel is available'
+                                      )}
+                                    </FormDescription>
+                                    <FormMessage />
+                                  </FormItem>
+                                )}
+                              />
+
+                              {(form.watch('claude_client_limit_mode') ||
+                                'off') !== 'off' && (
+                                <FormField
+                                  control={form.control}
+                                  name='claude_allowed_clients'
+                                  render={({ field }) => {
+                                    const selected = new Set(
+                                      Array.isArray(field.value)
+                                        ? field.value
+                                        : DEFAULT_CLAUDE_ALLOWED_CLIENTS
+                                    )
+                                    const toggleClient = (key: string) => {
+                                      const next = new Set(selected)
+                                      if (next.has(key)) {
+                                        if (next.size <= 1) return
+                                        next.delete(key)
+                                      } else {
+                                        next.add(key)
+                                      }
+                                      field.onChange(Array.from(next))
+                                    }
+                                    return (
+                                      <FormItem className='space-y-2 px-4 py-3'>
+                                        <FormLabel className='text-sm'>
+                                          {t('Allowed official Claude clients')}
+                                        </FormLabel>
+                                        <div className='flex flex-wrap gap-2'>
+                                          {CLAUDE_ALLOWED_CLIENT_OPTIONS.map(
+                                            (opt) => {
+                                              const active = selected.has(
+                                                opt.value
+                                              )
+                                              return (
+                                                <button
+                                                  key={opt.value}
+                                                  type='button'
+                                                  onClick={() =>
+                                                    toggleClient(opt.value)
+                                                  }
+                                                  className={cn(
+                                                    'rounded-md border px-2.5 py-1 text-xs font-medium transition-colors',
+                                                    active
+                                                      ? 'border-primary bg-primary/10 text-primary'
+                                                      : 'border-border bg-background text-muted-foreground hover:bg-muted'
+                                                  )}
+                                                >
+                                                  {t(opt.labelKey)}
+                                                </button>
+                                              )
+                                            }
+                                          )}
+                                        </div>
+                                        <FormDescription>
+                                          {t(
+                                            'Keep at least one client selected. Official CLI, Desktop Code, Local Agent and Electron probe are enabled by default'
+                                          )}
+                                        </FormDescription>
+                                      </FormItem>
+                                    )
+                                  }}
+                                />
+                              )}
+
+                              <FormField
+                                control={form.control}
                                 name='probe_redirect_channel_id'
                                 render={({ field }) => (
                                   <FormItem className='space-y-2 px-4 py-3'>
                                     <FormLabel className='text-sm'>
-                                      {t('Probe redirect channel ID')}
+                                      {t(
+                                        'Redirect channel ID (probes & non-whitelisted clients)'
+                                      )}
                                     </FormLabel>
                                     <FormControl>
                                       <Input
@@ -3749,7 +3874,7 @@ export function ChannelMutateDrawer({
                                     </FormControl>
                                     <FormDescription>
                                       {t(
-                                        'Availability probes routed to this channel (non-streaming, max_tokens ≤ 64, no tools, one short user message) are sent to the channel with this ID first; if that attempt fails before any output, the request returns to this channel once. Leave empty or 0 to disable'
+                                        'Unified target channel ID for diverting traffic away from this channel: (1) availability probes are sent there first and fall back here once if that attempt fails before output; (2) when official Claude client whitelist is enabled, non-whitelisted requests are diverted there without falling back here. Leave empty or 0 to disable'
                                       )}
                                     </FormDescription>
                                     <FormMessage />
