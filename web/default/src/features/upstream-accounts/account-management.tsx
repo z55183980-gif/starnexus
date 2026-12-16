@@ -128,6 +128,13 @@ import {
 import { AccountTestDialog } from './account-test-dialog'
 import { AccountTodayStatsCell } from './account-today-stats-cell'
 import {
+  AnthropicPoolRoutingSection,
+  defaultClaudeTrafficRoutingDraft,
+  parseClaudeTrafficRoutingDraft,
+  serializeClaudeTrafficRouting,
+  type ClaudeTrafficRoutingDraft,
+} from './anthropic-pool-routing-section'
+import {
   createUpstreamPool,
   deleteUpstreamAccount,
   deleteUpstreamAccountsBatch,
@@ -366,6 +373,7 @@ type PoolDraft = {
   sessionAffinityFallbackMinBodyBytes: string
   sessionAffinityFallbackModels: string
   sessionAffinityFallbackSamplePercent: string
+  claudeTrafficRouting: ClaudeTrafficRoutingDraft
 }
 
 type PoolSchedulerDraft = Pick<
@@ -379,6 +387,7 @@ type PoolSchedulerDraft = Pick<
   | 'sessionAffinityFallbackMinBodyBytes'
   | 'sessionAffinityFallbackModels'
   | 'sessionAffinityFallbackSamplePercent'
+  | 'claudeTrafficRouting'
 >
 
 const SESSION_AFFINITY_DEFAULTS = {
@@ -404,6 +413,7 @@ function poolSchedulerDraft(
       session_affinity_fallback_min_body_bytes?: number
       session_affinity_fallback_models?: string[]
       session_affinity_fallback_sample_percent?: number
+      claude_traffic_routing?: unknown
     }
     return {
       topK: String(Math.max(0, parsed.top_k ?? 0)),
@@ -437,6 +447,9 @@ function poolSchedulerDraft(
         parsed.session_affinity_fallback_sample_percent ??
           SESSION_AFFINITY_DEFAULTS.fallbackSamplePercent
       ),
+      claudeTrafficRouting: parseClaudeTrafficRoutingDraft(
+        parsed.claude_traffic_routing
+      ),
     }
   } catch {
     return {
@@ -453,6 +466,7 @@ function poolSchedulerDraft(
       sessionAffinityFallbackSamplePercent: String(
         SESSION_AFFINITY_DEFAULTS.fallbackSamplePercent
       ),
+      claudeTrafficRouting: defaultClaudeTrafficRoutingDraft(),
     }
   }
 }
@@ -472,6 +486,7 @@ function PoolDialog({
 }) {
   const { t } = useTranslation()
   const [busy, setBusy] = useState(false)
+  const [showAdvanced, setShowAdvanced] = useState(false)
   const [draft, setDraft] = useState<PoolDraft>({
     name: pool?.name ?? '',
     description: pool?.description ?? '',
@@ -523,96 +538,113 @@ function PoolDialog({
     draft.sessionAffinityFallbackMode !== 'off'
   const fallbackAvailable =
     draft.platform === 'openai' && draft.sessionAffinityEnabled
+  const isAnthropic = draft.platform === 'anthropic'
   const set = <K extends keyof PoolDraft>(key: K, value: PoolDraft[K]) =>
     setDraft((current) => ({ ...current, [key]: value }))
   const submit = async () => {
     if (!draft.name.trim()) return toast.error(t('Pool name is required'))
-    const affinityFields = [
-      {
-        key: 'sessionAffinityTTLSeconds' as const,
-        label: t('Affinity TTL'),
-        min: draft.sessionAffinityEnabled ? 60 : 0,
-        max: 86400,
-      },
-      {
-        key: 'sessionAffinityWaitMs' as const,
-        label: t('Affinity wait time'),
-        min: 0,
-        max: 10000,
-      },
-      {
-        key: 'sessionAffinityMaxWaiters' as const,
-        label: t('Maximum affinity waiters'),
-        min: 0,
-        max: 1000,
-      },
-    ]
+    if (
+      isAnthropic &&
+      draft.claudeTrafficRouting.clientLimitMode !== 'off' &&
+      draft.claudeTrafficRouting.allowedClients.length === 0
+    ) {
+      return toast.error(
+        t('Select at least one allowed official Claude client.')
+      )
+    }
     const affinityValues = new Map<keyof PoolDraft, number>()
-    for (const field of affinityFields) {
-      const rawValue = draft[field.key].trim()
-      const value = Number(rawValue)
+    let fallbackMinBodyBytes: number =
+      SESSION_AFFINITY_DEFAULTS.fallbackMinBodyBytes
+    let fallbackModels: string[] = [SESSION_AFFINITY_DEFAULTS.fallbackModels]
+    let fallbackSamplePercent: number =
+      SESSION_AFFINITY_DEFAULTS.fallbackSamplePercent
+    if (!isAnthropic) {
+      const affinityFields = [
+        {
+          key: 'sessionAffinityTTLSeconds' as const,
+          label: t('Affinity TTL'),
+          min: draft.sessionAffinityEnabled ? 60 : 0,
+          max: 86400,
+        },
+        {
+          key: 'sessionAffinityWaitMs' as const,
+          label: t('Affinity wait time'),
+          min: 0,
+          max: 10000,
+        },
+        {
+          key: 'sessionAffinityMaxWaiters' as const,
+          label: t('Maximum affinity waiters'),
+          min: 0,
+          max: 1000,
+        },
+      ]
+      for (const field of affinityFields) {
+        const rawValue = draft[field.key].trim()
+        const value = Number(rawValue)
+        if (
+          rawValue === '' ||
+          !Number.isInteger(value) ||
+          value < field.min ||
+          value > field.max
+        ) {
+          return toast.error(
+            t('Enter a whole number between {{min}} and {{max}} for {{field}}.', {
+              field: field.label,
+              min: field.min,
+              max: field.max,
+            })
+          )
+        }
+        affinityValues.set(field.key, value)
+      }
+      fallbackMinBodyBytes = Number(
+        draft.sessionAffinityFallbackMinBodyBytes.trim()
+      )
       if (
-        rawValue === '' ||
-        !Number.isInteger(value) ||
-        value < field.min ||
-        value > field.max
+        !Number.isInteger(fallbackMinBodyBytes) ||
+        fallbackMinBodyBytes < 1 ||
+        fallbackMinBodyBytes > 134217728
       ) {
-        return toast.error(
-          t('Enter a whole number between {{min}} and {{max}} for {{field}}.', {
-            field: field.label,
-            min: field.min,
-            max: field.max,
-          })
-        )
+        if (fallbackEnabled) {
+          return toast.error(
+            t('Enter a whole number between {{min}} and {{max}} for {{field}}.', {
+              field: t('Minimum fallback body size'),
+              min: 1,
+              max: 134217728,
+            })
+          )
+        }
+        fallbackMinBodyBytes = SESSION_AFFINITY_DEFAULTS.fallbackMinBodyBytes
       }
-      affinityValues.set(field.key, value)
-    }
-    let fallbackMinBodyBytes = Number(
-      draft.sessionAffinityFallbackMinBodyBytes.trim()
-    )
-    if (
-      !Number.isInteger(fallbackMinBodyBytes) ||
-      fallbackMinBodyBytes < 1 ||
-      fallbackMinBodyBytes > 134217728
-    ) {
-      if (fallbackEnabled) {
-        return toast.error(
-          t('Enter a whole number between {{min}} and {{max}} for {{field}}.', {
-            field: t('Minimum fallback body size'),
-            min: 1,
-            max: 134217728,
-          })
-        )
+      fallbackModels = draft.sessionAffinityFallbackModels
+        .split(',')
+        .map((model) => model.trim())
+        .filter(Boolean)
+      if (fallbackEnabled && fallbackModels.length === 0) {
+        return toast.error(t('At least one fallback model is required.'))
       }
-      fallbackMinBodyBytes = SESSION_AFFINITY_DEFAULTS.fallbackMinBodyBytes
-    }
-    const fallbackModels = draft.sessionAffinityFallbackModels
-      .split(',')
-      .map((model) => model.trim())
-      .filter(Boolean)
-    if (fallbackEnabled && fallbackModels.length === 0) {
-      return toast.error(t('At least one fallback model is required.'))
-    }
-    let fallbackSamplePercent = Number(
-      draft.sessionAffinityFallbackSamplePercent.trim()
-    )
-    const minimumSamplePercent =
-      draft.sessionAffinityFallbackMode === 'prefix' ? 1 : 0
-    if (
-      !Number.isInteger(fallbackSamplePercent) ||
-      fallbackSamplePercent < minimumSamplePercent ||
-      fallbackSamplePercent > 100
-    ) {
-      if (fallbackEnabled) {
-        return toast.error(
-          t('Enter a whole number between {{min}} and {{max}} for {{field}}.', {
-            field: t('Fallback sample percentage'),
-            min: minimumSamplePercent,
-            max: 100,
-          })
-        )
+      fallbackSamplePercent = Number(
+        draft.sessionAffinityFallbackSamplePercent.trim()
+      )
+      const minimumSamplePercent =
+        draft.sessionAffinityFallbackMode === 'prefix' ? 1 : 0
+      if (
+        !Number.isInteger(fallbackSamplePercent) ||
+        fallbackSamplePercent < minimumSamplePercent ||
+        fallbackSamplePercent > 100
+      ) {
+        if (fallbackEnabled) {
+          return toast.error(
+            t('Enter a whole number between {{min}} and {{max}} for {{field}}.', {
+              field: t('Fallback sample percentage'),
+              min: minimumSamplePercent,
+              max: 100,
+            })
+          )
+        }
+        fallbackSamplePercent = SESSION_AFFINITY_DEFAULTS.fallbackSamplePercent
       }
-      fallbackSamplePercent = SESSION_AFFINITY_DEFAULTS.fallbackSamplePercent
     }
     setBusy(true)
     try {
@@ -627,25 +659,33 @@ function PoolDialog({
         0,
         Math.min(100, Number(draft.topK) || 0)
       )
-      schedulerConfig.session_affinity_enabled =
-        draft.platform === 'openai' && draft.sessionAffinityEnabled
-      schedulerConfig.session_affinity_ttl_seconds = affinityValues.get(
-        'sessionAffinityTTLSeconds'
-      )
-      schedulerConfig.session_affinity_wait_ms = affinityValues.get(
-        'sessionAffinityWaitMs'
-      )
-      schedulerConfig.session_affinity_max_waiters = affinityValues.get(
-        'sessionAffinityMaxWaiters'
-      )
-      schedulerConfig.session_affinity_fallback_mode = fallbackEnabled
-        ? draft.sessionAffinityFallbackMode
-        : 'off'
-      schedulerConfig.session_affinity_fallback_min_body_bytes =
-        fallbackMinBodyBytes
-      schedulerConfig.session_affinity_fallback_models = fallbackModels
-      schedulerConfig.session_affinity_fallback_sample_percent =
-        fallbackSamplePercent
+      if (isAnthropic) {
+        schedulerConfig.session_affinity_enabled = false
+        schedulerConfig.session_affinity_fallback_mode = 'off'
+        schedulerConfig.claude_traffic_routing = serializeClaudeTrafficRouting(
+          draft.claudeTrafficRouting
+        )
+      } else {
+        schedulerConfig.session_affinity_enabled = draft.sessionAffinityEnabled
+        schedulerConfig.session_affinity_ttl_seconds = affinityValues.get(
+          'sessionAffinityTTLSeconds'
+        )
+        schedulerConfig.session_affinity_wait_ms = affinityValues.get(
+          'sessionAffinityWaitMs'
+        )
+        schedulerConfig.session_affinity_max_waiters = affinityValues.get(
+          'sessionAffinityMaxWaiters'
+        )
+        schedulerConfig.session_affinity_fallback_mode = fallbackEnabled
+          ? draft.sessionAffinityFallbackMode
+          : 'off'
+        schedulerConfig.session_affinity_fallback_min_body_bytes =
+          fallbackMinBodyBytes
+        schedulerConfig.session_affinity_fallback_models = fallbackModels
+        schedulerConfig.session_affinity_fallback_sample_percent =
+          fallbackSamplePercent
+        delete schedulerConfig.claude_traffic_routing
+      }
       const payload: UpstreamPoolPayload = {
         name: draft.name.trim(),
         description: draft.description.trim(),
@@ -675,10 +715,22 @@ function PoolDialog({
   }
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className='max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg'>
+      <DialogContent
+        className={cn(
+          'max-h-[calc(100dvh-2rem)] overflow-y-auto',
+          isAnthropic ? 'sm:max-w-xl' : 'sm:max-w-lg'
+        )}
+      >
         <DialogHeader>
-          <DialogTitle>
-            {pool ? t('Edit account pool') : t('Add account pool')}
+          <DialogTitle className='flex items-center gap-2'>
+            <span>
+              {pool ? t('Edit account pool') : t('Add account pool')}
+            </span>
+            {pool && (
+              <Badge variant='secondary'>
+                {isAnthropic ? 'Anthropic' : 'OpenAI'}
+              </Badge>
+            )}
           </DialogTitle>
           <DialogDescription>
             {t(
@@ -686,6 +738,194 @@ function PoolDialog({
             )}
           </DialogDescription>
         </DialogHeader>
+        {isAnthropic ? (
+          <FieldGroup>
+            {!pool && (
+              <Field>
+                <FieldLabel>{t('Platform')}</FieldLabel>
+                <Select
+                  items={platformItems}
+                  value={draft.platform}
+                  onValueChange={(value) =>
+                    setDraft((current) => ({
+                      ...current,
+                      platform: value as UpstreamPlatform,
+                      credentialType: 'mixed',
+                      sessionAffinityEnabled:
+                        value === 'openai'
+                          ? current.sessionAffinityEnabled
+                          : false,
+                    }))
+                  }
+                >
+                  <SelectTrigger className='w-full'>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {platformItems.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </Field>
+            )}
+            <div className='grid gap-4 sm:grid-cols-3'>
+              <Field className='sm:col-span-2'>
+                <FieldLabel htmlFor='pool-name'>{t('Name')}</FieldLabel>
+                <Input
+                  id='pool-name'
+                  value={draft.name}
+                  onChange={(event) => set('name', event.target.value)}
+                />
+              </Field>
+              <Field>
+                <FieldLabel>{t('Status')}</FieldLabel>
+                <Select
+                  items={statusItems}
+                  value={draft.status}
+                  onValueChange={(value) =>
+                    set('status', value as PoolDraft['status'])
+                  }
+                >
+                  <SelectTrigger className='w-full'>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {statusItems.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </Field>
+            </div>
+            <Field>
+              <FieldLabel htmlFor='pool-description'>
+                {t('Description')}
+              </FieldLabel>
+              <Input
+                id='pool-description'
+                value={draft.description}
+                onChange={(event) => set('description', event.target.value)}
+              />
+            </Field>
+            <AnthropicPoolRoutingSection
+              poolId={pool?.id}
+              open={open}
+              value={draft.claudeTrafficRouting}
+              onChange={(next) => set('claudeTrafficRouting', next)}
+            />
+            <div className='rounded-lg border'>
+              <button
+                type='button'
+                onClick={() => setShowAdvanced((current) => !current)}
+                className='hover:bg-muted/40 flex w-full items-center justify-between px-3 py-2.5 text-left text-sm font-medium transition-colors'
+              >
+                <span>{t('Advanced options')}</span>
+                <span className='text-muted-foreground flex items-center gap-1.5 text-xs font-normal'>
+                  <span>
+                    {t('Credential type · Default proxy · Scheduler top K')}
+                  </span>
+                  <HugeiconsIcon
+                    icon={showAdvanced ? ArrowUp01Icon : ArrowDown01Icon}
+                    className='size-4'
+                    strokeWidth={1.8}
+                  />
+                </span>
+              </button>
+              {showAdvanced && (
+                <div className='space-y-4 border-t p-3'>
+                  <div className='grid gap-4 sm:grid-cols-2'>
+                    <Field>
+                      <FieldLabel>{t('Credential type')}</FieldLabel>
+                      <Select
+                        items={credentialTypeItems}
+                        value={draft.credentialType}
+                        onValueChange={(value) =>
+                          set(
+                            'credentialType',
+                            value as PoolDraft['credentialType']
+                          )
+                        }
+                      >
+                        <SelectTrigger className='w-full'>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectGroup>
+                            {credentialTypeItems.map((item) => (
+                              <SelectItem key={item.value} value={item.value}>
+                                {item.label}
+                              </SelectItem>
+                            ))}
+                          </SelectGroup>
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor='pool-top-k'>
+                        {t('Scheduler top K')}
+                      </FieldLabel>
+                      <Input
+                        id='pool-top-k'
+                        type='number'
+                        min={0}
+                        max={100}
+                        value={draft.topK}
+                        onChange={(event) => set('topK', event.target.value)}
+                      />
+                    </Field>
+                  </div>
+                  <Field>
+                    <FieldLabel>{t('Default proxy')}</FieldLabel>
+                    <Select
+                      items={[
+                        {
+                          value: 'none',
+                          label: t('Use channel proxy or direct connection'),
+                        },
+                        ...proxies.map((proxy) => ({
+                          value: String(proxy.id),
+                          label: proxy.name,
+                        })),
+                      ]}
+                      value={draft.defaultProxyId || 'none'}
+                      onValueChange={(value) =>
+                        set(
+                          'defaultProxyId',
+                          value === 'none' ? '' : String(value)
+                        )
+                      }
+                    >
+                      <SelectTrigger className='w-full'>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          <SelectItem value='none'>
+                            {t('Use channel proxy or direct connection')}
+                          </SelectItem>
+                          {proxies.map((proxy) => (
+                            <SelectItem key={proxy.id} value={String(proxy.id)}>
+                              {proxy.name}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                </div>
+              )}
+            </div>
+          </FieldGroup>
+        ) : (
         <FieldGroup>
           <Field>
             <FieldLabel htmlFor='pool-name'>{t('Name')}</FieldLabel>
@@ -1057,6 +1297,7 @@ function PoolDialog({
             </FieldGroup>
           </FieldSet>
         </FieldGroup>
+        )}
         <DialogFooter>
           <Button variant='outline' onClick={() => onOpenChange(false)}>
             {t('Cancel')}

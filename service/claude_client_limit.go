@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -265,7 +266,14 @@ func EvaluateClaudeClientLimit(c *gin.Context, channel *model.Channel) ClaudeCli
 		return ClaudeClientLimitResult{Allowed: true}
 	}
 	other := channel.GetOtherSettings()
-	mode := other.EffectiveClaudeClientLimitMode()
+	return EvaluateClaudeClientLimitPolicy(c, other.EffectiveClaudeClientLimitMode(), other.EffectiveClaudeAllowedClients())
+}
+
+// EvaluateClaudeClientLimitPolicy evaluates an incoming request against a
+// Claude client whitelist mode and allowed-client list. Used by both channel-
+// level ingress checks and Anthropic account-pool routing rules.
+func EvaluateClaudeClientLimitPolicy(c *gin.Context, mode string, allowedClients []string) ClaudeClientLimitResult {
+	mode = dto.NormalizeClaudeClientLimitMode(mode)
 	if mode == dto.ClaudeClientLimitModeOff {
 		return ClaudeClientLimitResult{Allowed: true, Mode: mode}
 	}
@@ -286,8 +294,11 @@ func EvaluateClaudeClientLimit(c *gin.Context, channel *model.Channel) ClaudeCli
 		return result
 	}
 
-	allowedClients := other.EffectiveClaudeAllowedClients()
-	if !slices.Contains(allowedClients, ins.clientType) {
+	normalizedAllowed := dto.NormalizeClaudeAllowedClients(allowedClients)
+	if len(normalizedAllowed) == 0 {
+		normalizedAllowed = dto.DefaultClaudeAllowedClients()
+	}
+	if !slices.Contains(normalizedAllowed, ins.clientType) {
 		result.Reason = "client_not_allowed"
 		return result
 	}
@@ -468,4 +479,123 @@ func IsBlockedByClaudeClientLimit(c *gin.Context, tokenGroup string, modelName s
 		return true, ins.clientType
 	}
 	return false, ""
+}
+
+const (
+	availabilityProbeMaxTokensLimit = 64
+	availabilityProbeMaxTextRunes   = 200
+	availabilityProbeMaxBodyBytes   = 16 << 10
+)
+
+func isAvailabilityProbePath(requestPath string) bool {
+	path := strings.SplitN(strings.TrimSpace(requestPath), "?", 2)[0]
+	path = strings.TrimSuffix(path, "/")
+	return path == "/v1/messages" || path == "/v1/chat/completions"
+}
+
+// IsAvailabilityProbeRequest reports whether the HTTP request looks like an
+// availability monitor probe (non-streaming, tiny max_tokens, no tools,
+// single short text user message).
+func IsAvailabilityProbeRequest(c *gin.Context) bool {
+	if c == nil || c.Request == nil || c.Request.URL == nil {
+		return false
+	}
+	if !isAvailabilityProbePath(c.Request.URL.Path) {
+		return false
+	}
+	if !strings.HasPrefix(c.Request.Header.Get("Content-Type"), "application/json") {
+		return false
+	}
+	storage, err := common.GetBodyStorage(c)
+	if err != nil || storage.Size() <= 0 || storage.Size() > availabilityProbeMaxBodyBytes {
+		return false
+	}
+	body, err := storage.Bytes()
+	if _, seekErr := storage.Seek(0, io.SeekStart); seekErr == nil {
+		c.Request.Body = io.NopCloser(storage)
+	}
+	if err != nil {
+		return false
+	}
+	return IsAvailabilityProbeBody(body)
+}
+
+// IsAvailabilityProbeBody reports whether a Claude Messages or OpenAI Chat
+// Completions JSON body matches the shape of an availability probe.
+func IsAvailabilityProbeBody(body []byte) bool {
+	if !gjson.ValidBytes(body) {
+		return false
+	}
+	root := gjson.ParseBytes(body)
+	if !root.IsObject() || root.Get("stream").Bool() {
+		return false
+	}
+	maxTokens := root.Get("max_tokens")
+	if !maxTokens.Exists() {
+		maxTokens = root.Get("max_completion_tokens")
+	}
+	if maxTokens.Type != gjson.Number {
+		return false
+	}
+	if limit := maxTokens.Int(); limit <= 0 || limit > availabilityProbeMaxTokensLimit {
+		return false
+	}
+	for _, field := range []string{"tools", "functions"} {
+		if value := root.Get(field); value.Exists() && value.Type != gjson.Null {
+			if !value.IsArray() || len(value.Array()) > 0 {
+				return false
+			}
+		}
+	}
+
+	systemRunes := 0
+	if system := root.Get("system"); system.Exists() && system.Type != gjson.Null {
+		runes, ok := availabilityProbeTextRunes(system)
+		if !ok {
+			return false
+		}
+		systemRunes += runes
+	}
+
+	messages := root.Get("messages")
+	if !messages.IsArray() {
+		return false
+	}
+	userMessages := 0
+	userRunes := 0
+	for _, message := range messages.Array() {
+		runes, ok := availabilityProbeTextRunes(message.Get("content"))
+		if !ok {
+			return false
+		}
+		switch message.Get("role").String() {
+		case "user":
+			userMessages++
+			userRunes += runes
+		case "system", "developer":
+			systemRunes += runes
+		default:
+			return false
+		}
+	}
+	return userMessages == 1 &&
+		userRunes > 0 && userRunes <= availabilityProbeMaxTextRunes &&
+		systemRunes <= availabilityProbeMaxTextRunes
+}
+
+func availabilityProbeTextRunes(value gjson.Result) (int, bool) {
+	if value.Type == gjson.String {
+		return utf8.RuneCountInString(value.String()), true
+	}
+	if !value.IsArray() {
+		return 0, false
+	}
+	total := 0
+	for _, block := range value.Array() {
+		if block.Get("type").String() != "text" {
+			return 0, false
+		}
+		total += utf8.RuneCountInString(block.Get("text").String())
+	}
+	return total, true
 }

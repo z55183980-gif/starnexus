@@ -11,6 +11,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/dto"
 )
 
 type UpstreamAccountPool struct {
@@ -31,23 +32,109 @@ type UpstreamAccountPool struct {
 
 func (UpstreamAccountPool) TableName() string { return "upstream_account_pools" }
 
+const (
+	UpstreamAccountRoleStrict       = "strict"
+	UpstreamAccountRoleGeneral      = "general"
+	UpstreamAccountRoleRedirectOnly = "redirect_only"
+
+	ClaudeNonMessagesPolicyAllow    = "allow"
+	ClaudeNonMessagesPolicyRedirect = "redirect"
+	ClaudeNonMessagesPolicyReject   = "reject"
+)
+
+type ClaudePoolTrafficRoutingConfig struct {
+	ClientLimitMode       string            `json:"client_limit_mode,omitempty"`
+	AllowedClients        []string          `json:"allowed_clients,omitempty"`
+	NonMessagesPolicy     string            `json:"non_messages_policy,omitempty"`
+	ProbeRedirectEnabled  bool              `json:"probe_redirect_enabled,omitempty"`
+	ProbeFallbackToStrict bool              `json:"probe_fallback_to_strict,omitempty"`
+	SessionMetadata       bool              `json:"session_metadata,omitempty"`
+	AccountRoles          map[string]string `json:"account_roles,omitempty"`
+}
+
+func (c *ClaudePoolTrafficRoutingConfig) EffectiveClientLimitMode() string {
+	if c == nil {
+		return dto.ClaudeClientLimitModeOff
+	}
+	return dto.NormalizeClaudeClientLimitMode(c.ClientLimitMode)
+}
+
+func (c *ClaudePoolTrafficRoutingConfig) EffectiveAllowedClients() []string {
+	if c == nil {
+		return dto.DefaultClaudeAllowedClients()
+	}
+	normalized := dto.NormalizeClaudeAllowedClients(c.AllowedClients)
+	if len(normalized) == 0 {
+		return dto.DefaultClaudeAllowedClients()
+	}
+	return normalized
+}
+
+func (c *ClaudePoolTrafficRoutingConfig) EffectiveNonMessagesPolicy() string {
+	if c == nil {
+		return ClaudeNonMessagesPolicyAllow
+	}
+	switch strings.ToLower(strings.TrimSpace(c.NonMessagesPolicy)) {
+	case ClaudeNonMessagesPolicyRedirect:
+		return ClaudeNonMessagesPolicyRedirect
+	case ClaudeNonMessagesPolicyReject:
+		return ClaudeNonMessagesPolicyReject
+	default:
+		return ClaudeNonMessagesPolicyAllow
+	}
+}
+
+func (c *ClaudePoolTrafficRoutingConfig) AccountRole(accountID int) string {
+	if c == nil || len(c.AccountRoles) == 0 || accountID <= 0 {
+		return UpstreamAccountRoleGeneral
+	}
+	switch strings.ToLower(strings.TrimSpace(c.AccountRoles[strconv.Itoa(accountID)])) {
+	case UpstreamAccountRoleStrict:
+		return UpstreamAccountRoleStrict
+	case UpstreamAccountRoleRedirectOnly:
+		return UpstreamAccountRoleRedirectOnly
+	default:
+		return UpstreamAccountRoleGeneral
+	}
+}
+
+func (c *ClaudePoolTrafficRoutingConfig) IsActive() bool {
+	if c == nil {
+		return false
+	}
+	if c.EffectiveClientLimitMode() != dto.ClaudeClientLimitModeOff ||
+		c.EffectiveNonMessagesPolicy() != ClaudeNonMessagesPolicyAllow ||
+		c.ProbeRedirectEnabled ||
+		c.SessionMetadata {
+		return true
+	}
+	for _, role := range c.AccountRoles {
+		normalized := strings.ToLower(strings.TrimSpace(role))
+		if normalized == UpstreamAccountRoleStrict || normalized == UpstreamAccountRoleRedirectOnly {
+			return true
+		}
+	}
+	return false
+}
+
 type UpstreamAccountSchedulerConfig struct {
-	Version                              int                `json:"version"`
-	TopK                                 int                `json:"top_k"`
-	Strategy                             string             `json:"strategy,omitempty"`
-	PrioritySource                       string             `json:"priority_source,omitempty"`
-	ModelRoutingEnabled                  bool               `json:"model_routing_enabled"`
-	DefaultMappedModel                   string             `json:"default_mapped_model"`
-	ModelRouting                         map[string][]int64 `json:"model_routing"`
-	ModelRoutingIdSpace                  string             `json:"model_routing_id_space"`
-	SessionAffinityEnabled               bool               `json:"session_affinity_enabled,omitempty"`
-	SessionAffinityTTLSeconds            int                `json:"session_affinity_ttl_seconds,omitempty"`
-	SessionAffinityWaitMs                int                `json:"session_affinity_wait_ms,omitempty"`
-	SessionAffinityMaxWaiters            int                `json:"session_affinity_max_waiters,omitempty"`
-	SessionAffinityFallbackMode          string             `json:"session_affinity_fallback_mode,omitempty"`
-	SessionAffinityFallbackMinBodyBytes  int                `json:"session_affinity_fallback_min_body_bytes,omitempty"`
-	SessionAffinityFallbackModels        []string           `json:"session_affinity_fallback_models,omitempty"`
-	SessionAffinityFallbackSamplePercent int                `json:"session_affinity_fallback_sample_percent,omitempty"`
+	Version                              int                             `json:"version"`
+	TopK                                 int                             `json:"top_k"`
+	Strategy                             string                          `json:"strategy,omitempty"`
+	PrioritySource                       string                          `json:"priority_source,omitempty"`
+	ModelRoutingEnabled                  bool                            `json:"model_routing_enabled"`
+	DefaultMappedModel                   string                          `json:"default_mapped_model"`
+	ModelRouting                         map[string][]int64              `json:"model_routing"`
+	ModelRoutingIdSpace                  string                          `json:"model_routing_id_space"`
+	SessionAffinityEnabled               bool                            `json:"session_affinity_enabled,omitempty"`
+	SessionAffinityTTLSeconds            int                             `json:"session_affinity_ttl_seconds,omitempty"`
+	SessionAffinityWaitMs                int                             `json:"session_affinity_wait_ms,omitempty"`
+	SessionAffinityMaxWaiters            int                             `json:"session_affinity_max_waiters,omitempty"`
+	SessionAffinityFallbackMode          string                          `json:"session_affinity_fallback_mode,omitempty"`
+	SessionAffinityFallbackMinBodyBytes  int                             `json:"session_affinity_fallback_min_body_bytes,omitempty"`
+	SessionAffinityFallbackModels        []string                        `json:"session_affinity_fallback_models,omitempty"`
+	SessionAffinityFallbackSamplePercent int                             `json:"session_affinity_fallback_sample_percent,omitempty"`
+	ClaudeTrafficRouting                 *ClaudePoolTrafficRoutingConfig `json:"claude_traffic_routing,omitempty"`
 }
 
 func ParseUpstreamAccountSchedulerConfig(raw string) (UpstreamAccountSchedulerConfig, error) {
@@ -171,7 +258,69 @@ func ParseUpstreamAccountSchedulerConfig(raw string) (UpstreamAccountSchedulerCo
 	if config.SessionAffinityFallbackMode == "prefix" && (affinityFields.FallbackSample == nil || config.SessionAffinityFallbackSamplePercent < 1) {
 		return config, errors.New("scheduler_config session_affinity_fallback_sample_percent must be between 1 and 100 in prefix mode")
 	}
+	if config.ClaudeTrafficRouting != nil {
+		if err := normalizeAndValidateClaudePoolTrafficRouting(config.ClaudeTrafficRouting); err != nil {
+			return config, err
+		}
+	}
 	return config, nil
+}
+
+func normalizeAndValidateClaudePoolTrafficRouting(routing *ClaudePoolTrafficRoutingConfig) error {
+	if routing == nil {
+		return nil
+	}
+	mode := strings.ToLower(strings.TrimSpace(routing.ClientLimitMode))
+	switch mode {
+	case "", dto.ClaudeClientLimitModeOff:
+		routing.ClientLimitMode = dto.ClaudeClientLimitModeOff
+	case dto.ClaudeClientLimitModeHeaderOnly:
+		routing.ClientLimitMode = dto.ClaudeClientLimitModeHeaderOnly
+	case dto.ClaudeClientLimitModeHeaderAndBody:
+		routing.ClientLimitMode = dto.ClaudeClientLimitModeHeaderAndBody
+	default:
+		return errors.New("scheduler_config claude_traffic_routing.client_limit_mode must be off, header_only, or header_and_body")
+	}
+	if len(routing.AllowedClients) > 0 {
+		normalized := dto.NormalizeClaudeAllowedClients(routing.AllowedClients)
+		if len(normalized) == 0 {
+			return errors.New("scheduler_config claude_traffic_routing.allowed_clients contains no valid Claude client identifiers")
+		}
+		routing.AllowedClients = normalized
+	}
+	policy := strings.ToLower(strings.TrimSpace(routing.NonMessagesPolicy))
+	switch policy {
+	case "", ClaudeNonMessagesPolicyAllow:
+		routing.NonMessagesPolicy = ClaudeNonMessagesPolicyAllow
+	case ClaudeNonMessagesPolicyRedirect:
+		routing.NonMessagesPolicy = ClaudeNonMessagesPolicyRedirect
+	case ClaudeNonMessagesPolicyReject:
+		routing.NonMessagesPolicy = ClaudeNonMessagesPolicyReject
+	default:
+		return errors.New("scheduler_config claude_traffic_routing.non_messages_policy must be allow, redirect, or reject")
+	}
+	if len(routing.AccountRoles) > 0 {
+		normalizedRoles := make(map[string]string, len(routing.AccountRoles))
+		for rawID, rawRole := range routing.AccountRoles {
+			id, err := strconv.Atoi(strings.TrimSpace(rawID))
+			if err != nil || id <= 0 {
+				return errors.New("scheduler_config claude_traffic_routing.account_roles keys must be positive account ids")
+			}
+			role := strings.ToLower(strings.TrimSpace(rawRole))
+			switch role {
+			case "", UpstreamAccountRoleGeneral:
+				normalizedRoles[strconv.Itoa(id)] = UpstreamAccountRoleGeneral
+			case UpstreamAccountRoleStrict:
+				normalizedRoles[strconv.Itoa(id)] = UpstreamAccountRoleStrict
+			case UpstreamAccountRoleRedirectOnly:
+				normalizedRoles[strconv.Itoa(id)] = UpstreamAccountRoleRedirectOnly
+			default:
+				return fmt.Errorf("scheduler_config claude_traffic_routing.account_roles has unsupported role %q", rawRole)
+			}
+		}
+		routing.AccountRoles = normalizedRoles
+	}
+	return nil
 }
 
 func (config UpstreamAccountSchedulerConfig) MatchesSessionAffinityFallbackModel(modelName string) bool {

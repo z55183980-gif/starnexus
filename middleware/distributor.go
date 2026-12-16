@@ -692,8 +692,18 @@ func setupLocalUpstreamAccount(c *gin.Context, channel *model.Channel, modelName
 		AccountAffinityKeyFP:    accountAffinityKeyFP,
 		AccountAffinityTTL:      accountAffinityTTL,
 		AccountAffinityFallback: accountAffinityFallback,
+		EvaluateClaudeClientLimit: func(mode string, allowedClients []string) service.ClaudeClientLimitResult {
+			return service.EvaluateClaudeClientLimitPolicy(c, mode, allowedClients)
+		},
+		IsAvailabilityProbe: func() bool {
+			return service.IsAvailabilityProbeRequest(c)
+		},
 	})
 	if err != nil {
+		var policyErr *service.UpstreamAccountPoolPolicyError
+		if errors.As(err, &policyErr) {
+			return types.NewErrorWithStatusCode(policyErr, policyErr.ErrorCode, policyErr.StatusCode, types.ErrOptionWithSkipRetry())
+		}
 		return types.NewErrorWithStatusCode(err, types.ErrorCodeGetChannelFailed, http.StatusServiceUnavailable)
 	}
 	service.MarkUpstreamAccountAffinitySelection(c, selection.Affinity)
@@ -741,7 +751,26 @@ func setupLocalUpstreamAccount(c *gin.Context, channel *model.Channel, modelName
 			otherSettings.AlphaSearchEnabled = true
 		}
 	}
+	if selection.ClaudeTraffic != nil && selection.ClaudeTraffic.SessionMetadata {
+		otherSettings.ClaudeSessionMetadata = true
+	}
 	common.SetContextKey(c, constant.ContextKeyChannelOtherSetting, otherSettings)
+	if selection.ClaudeTraffic != nil && (selection.ClaudeTraffic.ClientLimitEnabled || selection.ClaudeTraffic.TrafficClass != "normal") {
+		if !common.GetContextKeyBool(c, constant.ContextKeyClaudeClientRedirected) {
+			common.SetContextKey(c, constant.ContextKeyClaudeClientLimitAdminInfo, map[string]interface{}{
+				"scope":             "pool",
+				"action":            selection.ClaudeTraffic.Action,
+				"traffic_class":     selection.ClaudeTraffic.TrafficClass,
+				"client_type":       selection.ClaudeTraffic.ClientType,
+				"mode":              selection.ClaudeTraffic.Mode,
+				"reason":            selection.ClaudeTraffic.Reason,
+				"account_role":      selection.ClaudeTraffic.AccountRole,
+				"pool_id":           selection.Pool.Id,
+				"target_account_id": selection.Account.Id,
+				"channel_id":        channel.Id,
+			})
+		}
+	}
 	accountHeaderOverrides := service.MergeUpstreamAccountHeaderOverrides(
 		nil,
 		&selection.Account,

@@ -2,9 +2,6 @@ package middleware
 
 import (
 	"fmt"
-	"io"
-	"strings"
-	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -14,7 +11,6 @@ import (
 	"github.com/QuantumNous/new-api/types"
 
 	"github.com/gin-gonic/gin"
-	"github.com/tidwall/gjson"
 )
 
 // Availability probes (channel monitors such as check-cx, "." pings with
@@ -24,126 +20,14 @@ import (
 // such a probe, the first attempt goes to the redirect channel instead. If the
 // redirected attempt fails before any response bytes reach the client, the
 // next attempt goes back to the source channel once.
-const (
-	probeMaxTokensLimit = 64
-	probeMaxTextRunes   = 200
-	probeMaxBodyBytes   = 16 << 10
-)
-
-// isAvailabilityProbePath limits detection to the two request shapes whose
-// message structure is understood here.
-func isAvailabilityProbePath(requestPath string) bool {
-	path := strings.SplitN(strings.TrimSpace(requestPath), "?", 2)[0]
-	path = strings.TrimSuffix(path, "/")
-	return path == "/v1/messages" || path == "/v1/chat/completions"
-}
+const probeMaxTextRunes = 200
 
 func isAvailabilityProbeRequest(c *gin.Context) bool {
-	if c == nil || c.Request == nil || c.Request.URL == nil {
-		return false
-	}
-	if !isAvailabilityProbePath(c.Request.URL.Path) {
-		return false
-	}
-	if !strings.HasPrefix(c.Request.Header.Get("Content-Type"), "application/json") {
-		return false
-	}
-	storage, err := common.GetBodyStorage(c)
-	if err != nil || storage.Size() <= 0 || storage.Size() > probeMaxBodyBytes {
-		return false
-	}
-	body, err := storage.Bytes()
-	if _, seekErr := storage.Seek(0, io.SeekStart); seekErr == nil {
-		c.Request.Body = io.NopCloser(storage)
-	}
-	if err != nil {
-		return false
-	}
-	return isAvailabilityProbeBody(body)
+	return service.IsAvailabilityProbeRequest(c)
 }
 
-// isAvailabilityProbeBody reports whether a Claude Messages or OpenAI Chat
-// Completions body looks like an availability probe: not streaming, an
-// explicit max_tokens of at most probeMaxTokensLimit, no tools, exactly one
-// user message, text-only content, and short user/system text.
 func isAvailabilityProbeBody(body []byte) bool {
-	if !gjson.ValidBytes(body) {
-		return false
-	}
-	root := gjson.ParseBytes(body)
-	if !root.IsObject() || root.Get("stream").Bool() {
-		return false
-	}
-	maxTokens := root.Get("max_tokens")
-	if !maxTokens.Exists() {
-		maxTokens = root.Get("max_completion_tokens")
-	}
-	if maxTokens.Type != gjson.Number {
-		return false
-	}
-	if limit := maxTokens.Int(); limit <= 0 || limit > probeMaxTokensLimit {
-		return false
-	}
-	for _, field := range []string{"tools", "functions"} {
-		if value := root.Get(field); value.Exists() && value.Type != gjson.Null {
-			if !value.IsArray() || len(value.Array()) > 0 {
-				return false
-			}
-		}
-	}
-
-	systemRunes := 0
-	if system := root.Get("system"); system.Exists() && system.Type != gjson.Null {
-		runes, ok := probeTextRunes(system)
-		if !ok {
-			return false
-		}
-		systemRunes += runes
-	}
-
-	messages := root.Get("messages")
-	if !messages.IsArray() {
-		return false
-	}
-	userMessages := 0
-	userRunes := 0
-	for _, message := range messages.Array() {
-		runes, ok := probeTextRunes(message.Get("content"))
-		if !ok {
-			return false
-		}
-		switch message.Get("role").String() {
-		case "user":
-			userMessages++
-			userRunes += runes
-		case "system", "developer":
-			systemRunes += runes
-		default:
-			return false
-		}
-	}
-	return userMessages == 1 &&
-		userRunes > 0 && userRunes <= probeMaxTextRunes &&
-		systemRunes <= probeMaxTextRunes
-}
-
-// probeTextRunes counts text in a string or an array of text blocks. Any
-// non-text block (image, document, tool_result, ...) disqualifies the probe.
-func probeTextRunes(value gjson.Result) (int, bool) {
-	if value.Type == gjson.String {
-		return utf8.RuneCountInString(value.String()), true
-	}
-	if !value.IsArray() {
-		return 0, false
-	}
-	total := 0
-	for _, block := range value.Array() {
-		if block.Get("type").String() != "text" {
-			return 0, false
-		}
-		total += utf8.RuneCountInString(block.Get("text").String())
-	}
-	return total, true
+	return service.IsAvailabilityProbeBody(body)
 }
 
 // probeRedirectTarget returns the channel a detected probe should use instead

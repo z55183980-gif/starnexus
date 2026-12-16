@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
+	"net/http"
 	"path"
 	"sort"
 	"strings"
@@ -15,7 +16,9 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/types"
 )
 
 type UpstreamAccountSelectionRequest struct {
@@ -38,9 +41,53 @@ type UpstreamAccountSelectionRequest struct {
 	AccountAffinityKeyFP    string
 	AccountAffinityTTL      int
 	AccountAffinityFallback *UpstreamAccountAffinityFallbackCandidate
-	PreferredWaitTimeout    time.Duration
-	PreferredMaxWaiters     int
-	PreferredWaitConfigured bool
+	PreferredWaitTimeout      time.Duration
+	PreferredMaxWaiters       int
+	PreferredWaitConfigured   bool
+	EvaluateClaudeClientLimit func(mode string, allowedClients []string) ClaudeClientLimitResult
+	IsAvailabilityProbe       func() bool
+}
+
+// UpstreamAccountPoolPolicyError represents a deterministic policy rejection
+// enforced by an upstream account pool (e.g. non-whitelisted Claude client
+// with no eligible redirect/general account, or non-/v1/messages path rejected).
+type UpstreamAccountPoolPolicyError struct {
+	StatusCode int
+	ErrorCode  types.ErrorCode
+	Message    string
+	ClientType string
+	Reason     string
+}
+
+func (e *UpstreamAccountPoolPolicyError) Error() string {
+	if e == nil {
+		return ""
+	}
+	return e.Message
+}
+
+type ClaudePoolTrafficRoutingInfo struct {
+	TrafficClass       string
+	Action             string
+	ClientLimitEnabled bool
+	ClientType         string
+	Mode               string
+	Reason             string
+	AccountRole        string
+	SessionMetadata    bool
+}
+
+type claudePoolTrafficDecision struct {
+	routing               *model.ClaudePoolTrafficRoutingConfig
+	trafficClass          string // "normal" | "non_whitelisted" | "non_messages" | "probe"
+	action                string // "allowed" | "pool_redirected" | "probe_redirected"
+	clientLimitEnabled    bool
+	clientType            string
+	mode                  string
+	reason                string
+	rejectOnEmpty         bool
+	probeFallbackToStrict bool
+	sessionMetadata       bool
 }
 
 type UpstreamAccountAffinitySelectionInfo struct {
@@ -76,6 +123,7 @@ type UpstreamAccountSelection struct {
 	Lease            *UpstreamAccountLease
 	Affinity         *UpstreamAccountAffinitySelectionInfo
 	AffinityFallback *UpstreamAccountAffinityFallbackInfo
+	ClaudeTraffic    *ClaudePoolTrafficRoutingInfo
 
 	leaseTTL      time.Duration
 	refreshCancel context.CancelFunc
@@ -98,6 +146,8 @@ type upstreamAccountCandidate struct {
 	account     model.UpstreamAccount
 	currentLoad int
 	loadRate    float64
+	roleTier    int
+	accountRole string
 }
 
 type upstreamAccountSelectionExhaustedError struct {
@@ -480,16 +530,23 @@ func (router *UpstreamAccountRouter) selectWithoutAccountAffinity(ctx context.Co
 	if err != nil {
 		return nil, err
 	}
-	candidates, exclusions, err := router.loadCandidates(ctx, pool, allowedTypes, request, request.ExcludedIds)
+	schedulerConfig, err := model.ParseUpstreamAccountSchedulerConfig(pool.SchedulerConfig)
+	if err != nil {
+		return nil, err
+	}
+	claudeDecision, policyErr := evaluateClaudePoolTraffic(pool, schedulerConfig, request)
+	if policyErr != nil {
+		return nil, policyErr
+	}
+	candidates, exclusions, err := router.loadCandidates(ctx, pool, schedulerConfig, claudeDecision, allowedTypes, request, request.ExcludedIds)
 	if err != nil {
 		return nil, err
 	}
 	if len(candidates) == 0 {
+		if claudeDecision != nil && claudeDecision.rejectOnEmpty {
+			return nil, claudePoolClientRejectedError(claudeDecision)
+		}
 		return nil, fmt.Errorf("no eligible upstream account in pool %d (%s)", pool.Id, formatUpstreamAccountExclusions(exclusions))
-	}
-	schedulerConfig, err := model.ParseUpstreamAccountSchedulerConfig(pool.SchedulerConfig)
-	if err != nil {
-		return nil, err
 	}
 
 	waitTimeout := router.concurrencyWaitTimeout
@@ -562,6 +619,7 @@ func (router *UpstreamAccountRouter) selectWithoutAccountAffinity(ctx context.Co
 				Pool: pool, Account: candidate.account, Credentials: credentials,
 				MappedModel: mappedModel, ModelMapped: modelMapped,
 				Proxy: proxy, ProxyURL: proxyURL, Lease: lease, leaseTTL: router.leaseTTL,
+				ClaudeTraffic: buildClaudePoolTrafficSelectionInfo(claudeDecision, candidate.accountRole),
 			}, nil
 		}
 		lastConcurrencyFull = concurrencyFull
@@ -596,6 +654,9 @@ func (router *UpstreamAccountRouter) selectWithoutAccountAffinity(ctx context.Co
 			}
 			break
 		}
+	}
+	if claudeDecision != nil && claudeDecision.rejectOnEmpty {
+		return nil, claudePoolClientRejectedError(claudeDecision)
 	}
 	return nil, &upstreamAccountSelectionExhaustedError{
 		poolID: pool.Id, exclusions: exclusions, concurrencyFull: lastConcurrencyFull,
@@ -646,7 +707,7 @@ func (selection *UpstreamAccountSelection) Release(ctx context.Context) error {
 	return selection.releaseErr
 }
 
-func (router *UpstreamAccountRouter) loadCandidates(ctx context.Context, pool model.UpstreamAccountPool, allowedTypes map[string]struct{}, request UpstreamAccountSelectionRequest, excludedIds map[int]struct{}) ([]upstreamAccountCandidate, map[string]int, error) {
+func (router *UpstreamAccountRouter) loadCandidates(ctx context.Context, pool model.UpstreamAccountPool, schedulerConfig model.UpstreamAccountSchedulerConfig, claudeDecision *claudePoolTrafficDecision, allowedTypes map[string]struct{}, request UpstreamAccountSelectionRequest, excludedIds map[int]struct{}) ([]upstreamAccountCandidate, map[string]int, error) {
 	var members []model.UpstreamAccountPoolMember
 	if err := model.DB.Where("pool_id = ?", pool.Id).Find(&members).Error; err != nil {
 		return nil, nil, err
@@ -730,13 +791,15 @@ func (router *UpstreamAccountRouter) loadCandidates(ctx context.Context, pool mo
 	if len(candidates) == 0 {
 		return nil, exclusions, nil
 	}
-	schedulerConfig, err := model.ParseUpstreamAccountSchedulerConfig(pool.SchedulerConfig)
-	if err != nil {
-		return nil, nil, err
-	}
 	if routed := routedUpstreamCandidates(pool, schedulerConfig, request.Model, candidates); len(routed) > 0 {
 		exclusions["outside_model_route"] += len(candidates) - len(routed)
 		candidates = routed
+	}
+	if claudeDecision != nil {
+		candidates = filterAndRankClaudePoolCandidates(candidates, claudeDecision, exclusions)
+		if len(candidates) == 0 {
+			return nil, exclusions, nil
+		}
 	}
 	// A continued native WebSocket must stay on the same account, but the
 	// preferred account must still be eligible for the configured model route.
@@ -1020,10 +1083,203 @@ func upstreamModelRuleMatches(rule string, modelName string) bool {
 }
 
 func weightedUpstreamCandidateOrder(candidates []upstreamAccountCandidate, config model.UpstreamAccountSchedulerConfig) []upstreamAccountCandidate {
+	if len(candidates) <= 1 {
+		return append([]upstreamAccountCandidate(nil), candidates...)
+	}
+	hasMultipleTiers := false
+	firstTier := candidates[0].roleTier
+	for _, candidate := range candidates[1:] {
+		if candidate.roleTier != firstTier {
+			hasMultipleTiers = true
+			break
+		}
+	}
+	if !hasMultipleTiers {
+		return orderUpstreamCandidatesWithinTier(candidates, config)
+	}
+	tiers := make([]int, 0, 3)
+	byTier := make(map[int][]upstreamAccountCandidate, 3)
+	for _, candidate := range candidates {
+		if _, exists := byTier[candidate.roleTier]; !exists {
+			tiers = append(tiers, candidate.roleTier)
+		}
+		byTier[candidate.roleTier] = append(byTier[candidate.roleTier], candidate)
+	}
+	sort.Ints(tiers)
+	ordered := make([]upstreamAccountCandidate, 0, len(candidates))
+	for _, tier := range tiers {
+		ordered = append(ordered, orderUpstreamCandidatesWithinTier(byTier[tier], config)...)
+	}
+	return ordered
+}
+
+func orderUpstreamCandidatesWithinTier(candidates []upstreamAccountCandidate, config model.UpstreamAccountSchedulerConfig) []upstreamAccountCandidate {
 	if config.Version == 2 || config.Strategy == "load_score" {
 		return scoredUpstreamCandidateOrder(candidates, config)
 	}
 	return tieredUpstreamCandidateOrder(candidates, config.TopK)
+}
+
+func evaluateClaudePoolTraffic(
+	pool model.UpstreamAccountPool,
+	schedulerConfig model.UpstreamAccountSchedulerConfig,
+	request UpstreamAccountSelectionRequest,
+) (*claudePoolTrafficDecision, *UpstreamAccountPoolPolicyError) {
+	if pool.Platform != constant.UpstreamPlatformAnthropic ||
+		schedulerConfig.ClaudeTrafficRouting == nil ||
+		!schedulerConfig.ClaudeTrafficRouting.IsActive() {
+		return nil, nil
+	}
+	routing := schedulerConfig.ClaudeTrafficRouting
+	decision := &claudePoolTrafficDecision{
+		routing:               routing,
+		trafficClass:          "normal",
+		action:                "allowed",
+		probeFallbackToStrict: routing.ProbeFallbackToStrict,
+		sessionMetadata:       routing.SessionMetadata,
+	}
+
+	reqPath := strings.TrimSpace(request.RequestPath)
+	if reqPath != "" && !dto.IsClaudeNativeRequestPath(reqPath) {
+		switch routing.EffectiveNonMessagesPolicy() {
+		case model.ClaudeNonMessagesPolicyReject:
+			return nil, &UpstreamAccountPoolPolicyError{
+				StatusCode: http.StatusBadRequest,
+				ErrorCode:  types.ErrorCodeInvalidRequest,
+				Reason:     "non_native_path",
+				Message:    fmt.Sprintf("当前账号池仅允许 Claude 原生 /v1/messages 接口，不支持路径 %s", reqPath),
+			}
+		case model.ClaudeNonMessagesPolicyRedirect:
+			decision.trafficClass = "non_messages"
+			decision.action = "pool_redirected"
+			decision.reason = "non_native_path"
+			return decision, nil
+		}
+	}
+
+	if mode := routing.EffectiveClientLimitMode(); mode != dto.ClaudeClientLimitModeOff {
+		decision.clientLimitEnabled = true
+		decision.mode = mode
+		if request.EvaluateClaudeClientLimit != nil {
+			res := request.EvaluateClaudeClientLimit(mode, routing.EffectiveAllowedClients())
+			decision.clientType = res.ClientType
+			decision.reason = res.Reason
+			if !res.Allowed {
+				decision.trafficClass = "non_whitelisted"
+				decision.action = "pool_redirected"
+				decision.rejectOnEmpty = true
+				return decision, nil
+			}
+		}
+	}
+
+	if routing.ProbeRedirectEnabled && request.IsAvailabilityProbe != nil && request.IsAvailabilityProbe() {
+		decision.trafficClass = "probe"
+		decision.action = "probe_redirected"
+		decision.reason = "availability_probe"
+		return decision, nil
+	}
+
+	return decision, nil
+}
+
+func filterAndRankClaudePoolCandidates(
+	candidates []upstreamAccountCandidate,
+	decision *claudePoolTrafficDecision,
+	exclusions map[string]int,
+) []upstreamAccountCandidate {
+	if decision == nil || decision.routing == nil {
+		return candidates
+	}
+	filtered := make([]upstreamAccountCandidate, 0, len(candidates))
+	for _, candidate := range candidates {
+		role := decision.routing.AccountRole(candidate.account.Id)
+		candidate.accountRole = role
+		switch decision.trafficClass {
+		case "normal":
+			switch role {
+			case model.UpstreamAccountRoleStrict:
+				candidate.roleTier = 0
+				filtered = append(filtered, candidate)
+			case model.UpstreamAccountRoleGeneral:
+				candidate.roleTier = 1
+				filtered = append(filtered, candidate)
+			case model.UpstreamAccountRoleRedirectOnly:
+				exclusions["account_role_redirect_only"]++
+			}
+		case "non_whitelisted", "non_messages":
+			switch role {
+			case model.UpstreamAccountRoleRedirectOnly:
+				candidate.roleTier = 0
+				filtered = append(filtered, candidate)
+			case model.UpstreamAccountRoleGeneral:
+				candidate.roleTier = 1
+				filtered = append(filtered, candidate)
+			case model.UpstreamAccountRoleStrict:
+				exclusions["account_role_strict"]++
+			}
+		case "probe":
+			switch role {
+			case model.UpstreamAccountRoleRedirectOnly:
+				candidate.roleTier = 0
+				filtered = append(filtered, candidate)
+			case model.UpstreamAccountRoleGeneral:
+				candidate.roleTier = 1
+				filtered = append(filtered, candidate)
+			case model.UpstreamAccountRoleStrict:
+				if decision.probeFallbackToStrict {
+					candidate.roleTier = 2
+					filtered = append(filtered, candidate)
+				} else {
+					exclusions["account_role_strict_probe"]++
+				}
+			}
+		default:
+			filtered = append(filtered, candidate)
+		}
+	}
+	return filtered
+}
+
+func buildClaudePoolTrafficSelectionInfo(decision *claudePoolTrafficDecision, accountRole string) *ClaudePoolTrafficRoutingInfo {
+	if decision == nil {
+		return nil
+	}
+	action := decision.action
+	if decision.trafficClass == "probe" && accountRole == model.UpstreamAccountRoleStrict {
+		action = "probe_fallback"
+	}
+	return &ClaudePoolTrafficRoutingInfo{
+		TrafficClass:       decision.trafficClass,
+		Action:             action,
+		ClientLimitEnabled: decision.clientLimitEnabled,
+		ClientType:         decision.clientType,
+		Mode:               decision.mode,
+		Reason:             decision.reason,
+		AccountRole:        accountRole,
+		SessionMetadata:    decision.sessionMetadata,
+	}
+}
+
+func claudePoolClientRejectedError(decision *claudePoolTrafficDecision) *UpstreamAccountPoolPolicyError {
+	clientType := ""
+	reason := "client_not_allowed"
+	if decision != nil {
+		clientType = decision.clientType
+		if decision.reason != "" {
+			reason = decision.reason
+		}
+	}
+	if clientType == "" {
+		clientType = "unknown"
+	}
+	return &UpstreamAccountPoolPolicyError{
+		StatusCode: http.StatusForbidden,
+		ErrorCode:  types.ErrorCodeAccessDenied,
+		ClientType: clientType,
+		Reason:     reason,
+		Message:    fmt.Sprintf("当前账号池仅允许受支持的官方 Claude 客户端访问（检测到客户端：%s），且池内无可用分流账号", clientType),
+	}
 }
 
 func tieredUpstreamCandidateOrder(candidates []upstreamAccountCandidate, topK int) []upstreamAccountCandidate {
