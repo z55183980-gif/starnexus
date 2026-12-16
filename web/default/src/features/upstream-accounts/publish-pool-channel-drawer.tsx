@@ -51,6 +51,10 @@ import {
 } from '@/features/channels/constants'
 import { channelsQueryKeys } from '@/features/channels/lib'
 import {
+  anthropicAccountModels,
+  openAIAccountModels,
+} from './account-model-restriction'
+import {
   getUpstreamPoolCapabilities,
   listAvailableChannelGroups,
   publishUpstreamPoolChannel,
@@ -134,10 +138,6 @@ export function PublishPoolChannelDrawer({
   })
 
   const capabilities = capabilitiesQuery.data
-  const capabilityModels = useMemo(
-    () => stringList(capabilities?.models),
-    [capabilities?.models]
-  )
   const publishedGroups = useMemo(
     () => stringList(capabilities?.published_groups),
     [capabilities?.published_groups]
@@ -146,6 +146,21 @@ export function PublishPoolChannelDrawer({
     () => stringList(capabilities?.published_models),
     [capabilities?.published_models]
   )
+  const capabilityModels = useMemo(() => {
+    const discovered = stringList(capabilities?.models)
+    if (capabilities && capabilities.wildcard_model_account_count > 0) {
+      const curated =
+        pool.platform === 'anthropic'
+          ? anthropicAccountModels
+          : openAIAccountModels
+      return Array.from(new Set([...discovered, ...publishedModels, ...curated]))
+    }
+    return discovered
+  }, [
+    capabilities,
+    pool.platform,
+    publishedModels,
+  ])
   const availableGroups = useMemo(
     () => stringList(groupsQuery.data),
     [groupsQuery.data]

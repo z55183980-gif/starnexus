@@ -494,7 +494,7 @@ func upstreamAccountProbeModel(account *model.UpstreamAccount, credentials map[s
 		if value := strings.TrimSpace(os.Getenv("UPSTREAM_ACCOUNT_TEST_ANTHROPIC_MODEL")); value != "" {
 			return value
 		}
-		return "claude-sonnet-4-5-20250929"
+		return "claude-haiku-5-5"
 	}
 	if value := strings.TrimSpace(os.Getenv("UPSTREAM_ACCOUNT_TEST_OPENAI_MODEL")); value != "" {
 		return value

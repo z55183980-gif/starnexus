@@ -591,6 +591,11 @@ func TestPublishUpstreamAccountPoolChannelRequiresConcreteModels(t *testing.T) {
 	require.NoError(t, CreateUpstreamAccount(&input))
 	_, err := PublishUpstreamAccountPoolChannel(pool.Id, []string{"default"})
 	require.ErrorContains(t, err, "no concrete account models")
+
+	published, err := PublishUpstreamAccountPoolChannel(pool.Id, []string{"default"}, []string{"claude-opus-5-5", "claude-sonnet-5-5"})
+	require.NoError(t, err)
+	require.True(t, published.Created)
+	require.Equal(t, []string{"claude-opus-5-5", "claude-sonnet-5-5"}, published.Models)
 }
 
 func TestNormalizePublishedChannelGroupsAllowsLongAggregateLists(t *testing.T) {

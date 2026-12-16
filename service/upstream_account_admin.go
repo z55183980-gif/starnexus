@@ -403,12 +403,17 @@ func PublishUpstreamAccountPoolChannel(id int, groups []string, requestedModels 
 		if capabilities.SchedulableAccountCount == 0 {
 			return errors.New("account pool has no schedulable accounts")
 		}
-		if len(capabilities.Models) == 0 {
+		hasExplicitSelection := len(requestedModels) > 0
+		if len(capabilities.Models) == 0 && (!hasExplicitSelection || capabilities.WildcardModelAccountCount == 0) {
 			return errors.New("account pool has no concrete account models to publish")
 		}
 		publishedModels := capabilities.Models
-		if len(requestedModels) > 0 {
-			publishedModels, err = normalizePublishedChannelModels(requestedModels[0], capabilities.Models)
+		if hasExplicitSelection {
+			publishedModels, err = normalizePublishedChannelModels(
+				requestedModels[0],
+				capabilities.Models,
+				capabilities.WildcardModelAccountCount > 0,
+			)
 			if err != nil {
 				return err
 			}
@@ -433,7 +438,7 @@ func PublishUpstreamAccountPoolChannel(id int, groups []string, requestedModels 
 	return result, nil
 }
 
-func normalizePublishedChannelModels(models []string, availableModels []string) ([]string, error) {
+func normalizePublishedChannelModels(models []string, availableModels []string, allowWildcard bool) ([]string, error) {
 	if len(models) == 0 {
 		return nil, errors.New("at least one channel model is required")
 	}
@@ -450,8 +455,10 @@ func normalizePublishedChannelModels(models []string, availableModels []string) 
 		if strings.Contains(modelName, ",") {
 			return nil, errors.New("channel model names cannot contain commas")
 		}
-		if _, ok := available[modelName]; !ok {
-			return nil, fmt.Errorf("model %q is not available from this account pool", modelName)
+		if !allowWildcard {
+			if _, ok := available[modelName]; !ok {
+				return nil, fmt.Errorf("model %q is not available from this account pool", modelName)
+			}
 		}
 		selected[modelName] = struct{}{}
 	}
@@ -459,10 +466,22 @@ func normalizePublishedChannelModels(models []string, availableModels []string) 
 		return nil, errors.New("at least one channel model is required")
 	}
 	normalized := make([]string, 0, len(selected))
+	seen := make(map[string]struct{}, len(selected))
 	for _, modelName := range availableModels {
 		if _, ok := selected[modelName]; ok {
 			normalized = append(normalized, modelName)
+			seen[modelName] = struct{}{}
 		}
+	}
+	if allowWildcard && len(seen) < len(selected) {
+		extra := make([]string, 0, len(selected)-len(seen))
+		for modelName := range selected {
+			if _, ok := seen[modelName]; !ok {
+				extra = append(extra, modelName)
+			}
+		}
+		sort.Strings(extra)
+		normalized = append(normalized, extra...)
 	}
 	return normalized, nil
 }
