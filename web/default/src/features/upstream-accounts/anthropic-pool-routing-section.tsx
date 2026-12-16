@@ -47,11 +47,14 @@ export type ClaudeTrafficRoutingDraft = {
 }
 
 export const CLAUDE_CLIENT_OPTIONS = [
-  { value: 'cli', label: 'Claude CLI' },
-  { value: 'claude-desktop-3p', label: 'Claude Desktop (3P)' },
-  { value: 'local-agent', label: 'Local Agent' },
-  { value: 'claude-desktop-electron', label: 'Claude Desktop (Electron)' },
-  { value: 'claude-vscode', label: 'Claude VS Code' },
+  { value: 'cli', labelKey: 'Claude Code CLI' },
+  { value: 'claude-desktop-3p', labelKey: 'Claude Desktop Code' },
+  { value: 'local-agent', labelKey: 'Claude Desktop Local Agent' },
+  {
+    value: 'claude-desktop-electron',
+    labelKey: 'Claude Desktop Electron probe',
+  },
+  { value: 'claude-vscode', labelKey: 'Claude VSCode' },
 ] as const
 
 export const DEFAULT_CLAUDE_ALLOWED_CLIENTS: string[] =
@@ -183,11 +186,14 @@ export function AnthropicPoolRoutingSection({
   const members = membersQuery.data ?? []
 
   const clientLimitModeItems = [
-    { value: 'off', label: t('Disabled') },
-    { value: 'header_only', label: t('Header check only (header_only)') },
+    { value: 'off', label: t('Disabled (allow all clients)') },
+    {
+      value: 'header_only',
+      label: t('Header whitelist (recommended, zero auxiliary false positives)'),
+    },
     {
       value: 'header_and_body',
-      label: t('Strict header + body check (header_and_body)'),
+      label: t('Header + lightweight body anti-spoofing'),
     },
   ]
 
@@ -283,7 +289,7 @@ export function AnthropicPoolRoutingSection({
                           toggleAllowedClient(client.value)
                         }
                       />
-                      <span>{client.label}</span>
+                      <span>{t(client.labelKey)}</span>
                     </label>
                   )
                 })}
@@ -439,7 +445,9 @@ export function AnthropicPoolRoutingSection({
                     </div>
                     <div className='mt-1 flex items-center gap-1.5'>
                       <Badge variant='outline' className='h-5 text-[11px]'>
-                        P{member.priority}
+                        {t('Priority {{priority}}', {
+                          priority: member.priority,
+                        })}
                       </Badge>
                       <Badge
                         variant={
