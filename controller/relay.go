@@ -438,6 +438,9 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 					retryAllowed = service.ShouldRetryUpstreamCapacityAccount(accountFailovers, capacityFailoverStartedAt)
 				}
 				if disposition.RetryWithinPool() && relayInfo.SendResponseCount == 0 && retryAllowed {
+					isAnthropicAPIKey := common.GetContextKeyString(c, constant.ContextKeyUpstreamAccountPlatform) == constant.UpstreamPlatformAnthropic &&
+						common.GetContextKeyString(c, constant.ContextKeyUpstreamAccountType) == constant.UpstreamAccountTypeAPIKey
+					preserveUpstreamErr := capacityError || (isAnthropicAPIKey && (newAPIError.StatusCode >= 500 || newAPIError.StatusCode == http.StatusTooManyRequests))
 					excludedIds, _ := common.GetContextKeyType[map[int]struct{}](c, constant.ContextKeyUpstreamAccountExcluded)
 					if excludedIds == nil {
 						excludedIds = make(map[int]struct{})
@@ -462,7 +465,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 						)
 						continue
 					} else {
-						if !capacityError {
+						if !preserveUpstreamErr {
 							newAPIError = setupErr
 							relayInfo.LastError = setupErr
 						}
@@ -658,7 +661,9 @@ func markHTTPLogStart(c *gin.Context, info *relaycommon.RelayInfo) {
 // opted-in channel into a terminal error and logs the decision without any
 // prompt content.
 func terminateOnUpstreamRefusal(c *gin.Context, channelId int, attempt int, apiErr *types.NewAPIError) (*types.NewAPIError, bool) {
-	normalized, source := service.NormalizeUpstreamRefusalError(channelId, apiErr)
+	accountPlatform := common.GetContextKeyString(c, constant.ContextKeyUpstreamAccountPlatform)
+	accountType := common.GetContextKeyString(c, constant.ContextKeyUpstreamAccountType)
+	normalized, source := service.NormalizeUpstreamRefusalErrorForAccount(channelId, accountPlatform, accountType, apiErr)
 	if source == "" {
 		return apiErr, false
 	}

@@ -35,6 +35,20 @@ const (
 	UpstreamAccountErrorGlobal
 )
 
+const (
+	// Anthropic API key accounts commonly front an aggregate gateway such as a
+	// site router or relay. Bound their automatic cooldowns so one isolated 429
+	// or 403 does not freeze the whole gateway for hours.
+	anthropicAPIKeyRateLimitMaxCooldownSeconds int64 = 60
+	anthropicAPIKeyForbiddenCooldownSeconds    int64 = 30
+)
+
+func isAnthropicAPIKeyAccount(account *model.UpstreamAccount) bool {
+	return account != nil &&
+		account.Platform == constant.UpstreamPlatformAnthropic &&
+		account.Type == constant.UpstreamAccountTypeAPIKey
+}
+
 func (disposition UpstreamAccountErrorDisposition) Handled() bool {
 	return disposition != UpstreamAccountErrorNotHandled
 }
@@ -268,7 +282,11 @@ func ApplyUpstreamAccountError(accountId int, proxyId int, apiErr *types.NewAPIE
 		updates["temp_unschedulable_reason"] = "payment_required"
 	case apiErr.StatusCode == 403:
 		if temporaryStateEnabled() {
-			until := now + int64((5 * time.Minute).Seconds())
+			cooldownSeconds := int64((5 * time.Minute).Seconds())
+			if loadAccount() && isAnthropicAPIKeyAccount(&account) {
+				cooldownSeconds = anthropicAPIKeyForbiddenCooldownSeconds
+			}
+			until := now + cooldownSeconds
 			updates["temp_unschedulable_until"] = until
 			updates["temp_unschedulable_reason"] = message
 		} else {
@@ -277,23 +295,40 @@ func ApplyUpstreamAccountError(accountId int, proxyId int, apiErr *types.NewAPIE
 		}
 	case apiErr.StatusCode == 429:
 		if temporaryStateEnabled() {
-			resetAt, windowStart, windowEnd := upstreamRateLimitState(apiErr, now)
-			resetAt, windowStart, windowEnd = mergeExistingRateLimitState(resetAt, windowStart, windowEnd)
-			updates["rate_limited_at"] = now
-			updates["rate_limit_reset_at"] = resetAt
-			updates["temp_unschedulable_reason"] = "rate_limited"
-			if windowEnd != nil {
-				if windowStart != nil {
-					updates["session_window_start"] = *windowStart
-				} else {
-					updates["session_window_start"] = nil
+			if loadAccount() && isAnthropicAPIKeyAccount(&account) {
+				resetAt, _, _ := upstreamRateLimitState(apiErr, now)
+				maxResetAt := now + anthropicAPIKeyRateLimitMaxCooldownSeconds
+				if resetAt > maxResetAt {
+					resetAt = maxResetAt
 				}
-				updates["session_window_end"] = *windowEnd
-				updates["session_window_status"] = "rejected"
-			} else {
+				if account.RateLimitResetAt != nil && *account.RateLimitResetAt > resetAt && *account.RateLimitResetAt <= maxResetAt {
+					resetAt = *account.RateLimitResetAt
+				}
+				updates["rate_limited_at"] = now
+				updates["rate_limit_reset_at"] = resetAt
+				updates["temp_unschedulable_reason"] = "rate_limited"
 				updates["session_window_start"] = nil
 				updates["session_window_end"] = nil
 				updates["session_window_status"] = ""
+			} else {
+				resetAt, windowStart, windowEnd := upstreamRateLimitState(apiErr, now)
+				resetAt, windowStart, windowEnd = mergeExistingRateLimitState(resetAt, windowStart, windowEnd)
+				updates["rate_limited_at"] = now
+				updates["rate_limit_reset_at"] = resetAt
+				updates["temp_unschedulable_reason"] = "rate_limited"
+				if windowEnd != nil {
+					if windowStart != nil {
+						updates["session_window_start"] = *windowStart
+					} else {
+						updates["session_window_start"] = nil
+					}
+					updates["session_window_end"] = *windowEnd
+					updates["session_window_status"] = "rejected"
+				} else {
+					updates["session_window_start"] = nil
+					updates["session_window_end"] = nil
+					updates["session_window_status"] = ""
+				}
 			}
 		} else {
 			updates["rate_limited_at"] = nil
@@ -307,6 +342,9 @@ func ApplyUpstreamAccountError(accountId int, proxyId int, apiErr *types.NewAPIE
 		disposition = UpstreamAccountErrorRetryTransport
 		updates = nil
 	case apiErr.StatusCode >= 500 && hasUpstreamHTTPResponse(apiErr):
+		if loadAccount() && isAnthropicAPIKeyAccount(&account) {
+			return UpstreamAccountErrorRetryAccount
+		}
 		return UpstreamAccountErrorGlobal
 	default:
 		return UpstreamAccountErrorNotHandled

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/types"
 	"github.com/tidwall/gjson"
@@ -83,7 +84,17 @@ func isGatewayRewrittenRefusal(apiErr *types.NewAPIError) bool {
 // refusal is a per-request content outcome and must never suspend the user,
 // fail the account over, or penalize the channel.
 func NormalizeUpstreamRefusalError(channelId int, apiErr *types.NewAPIError) (*types.NewAPIError, string) {
-	if !setting.UpstreamRefusalNoRetryAppliesToChannel(channelId) {
+	return NormalizeUpstreamRefusalErrorForAccount(channelId, "", "", apiErr)
+}
+
+// NormalizeUpstreamRefusalErrorForAccount behaves like NormalizeUpstreamRefusalError
+// and automatically applies to Anthropic API key local-account-pool upstreams
+// (such as site routers and Anthropic-compatible gateways) without requiring
+// per-channel opt-in.
+func NormalizeUpstreamRefusalErrorForAccount(channelId int, accountPlatform string, accountType string, apiErr *types.NewAPIError) (*types.NewAPIError, string) {
+	isAnthropicAPIKey := accountPlatform == constant.UpstreamPlatformAnthropic &&
+		accountType == constant.UpstreamAccountTypeAPIKey
+	if !isAnthropicAPIKey && !setting.UpstreamRefusalNoRetryAppliesToChannel(channelId) {
 		return apiErr, ""
 	}
 	source := UpstreamRefusalSource(apiErr)

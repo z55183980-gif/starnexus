@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/relay/channel/claude"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/service"
@@ -224,4 +225,18 @@ func TestOrdinary422KeepsRetryPolicy(t *testing.T) {
 	_, refused := terminateOnUpstreamRefusal(c, refusalTestChannel, 0, apiErr)
 	require.False(t, refused)
 	require.True(t, shouldRetry(c, apiErr, 3))
+}
+
+func TestAnthropicAPIKeyLocalAccountRefusalNoRetryWithoutChannelOptIn(t *testing.T) {
+	c, recorder := newClaudeRelayContext()
+	common.SetContextKey(c, constant.ContextKeyUpstreamAccountPlatform, constant.UpstreamPlatformAnthropic)
+	common.SetContextKey(c, constant.ContextKeyUpstreamAccountType, constant.UpstreamAccountTypeAPIKey)
+
+	terminal, refused := terminateOnUpstreamRefusal(c, 9999, 0, nonStreamRefusal(t))
+	require.True(t, refused, "Anthropic API key local accounts must not retry explicit model refusals")
+	require.False(t, shouldRetry(c, terminal, 3))
+
+	writeClaudeRelayError(c, terminal)
+	require.Equal(t, http.StatusUnprocessableEntity, recorder.Code)
+	require.Contains(t, recorder.Body.String(), `"type":"upstream_refusal_error"`)
 }

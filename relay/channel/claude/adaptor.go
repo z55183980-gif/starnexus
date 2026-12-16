@@ -104,6 +104,8 @@ func (a *Adaptor) SetupRequestHeader(c *gin.Context, req *http.Header, info *rel
 	accountType := common.GetContextKeyString(c, constant.ContextKeyUpstreamAccountType)
 	isClaudeCode := accountPlatform == constant.UpstreamPlatformAnthropic &&
 		(accountType == constant.UpstreamAccountTypeOAuth || accountType == constant.UpstreamAccountTypeSetupToken)
+	isAnthropicAPIKey := accountPlatform == constant.UpstreamPlatformAnthropic &&
+		accountType == constant.UpstreamAccountTypeAPIKey
 	if isClaudeCode {
 		req.Del("x-api-key")
 		req.Set("Authorization", "Bearer "+info.ApiKey)
@@ -125,6 +127,10 @@ func (a *Adaptor) SetupRequestHeader(c *gin.Context, req *http.Header, info *rel
 	}
 	if isClaudeCode {
 		applyClaudeCodeHeaders(req)
+	} else if isAnthropicAPIKey && c != nil && c.Request != nil {
+		if clientUA := strings.TrimSpace(c.Request.Header.Get("User-Agent")); clientUA != "" && req.Get("User-Agent") == "" {
+			req.Set("User-Agent", clientUA)
+		}
 	}
 	return nil
 }

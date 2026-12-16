@@ -144,3 +144,44 @@ func TestApplyChannelUpdateDefaultsAllowsLocalPriorityPatch(t *testing.T) {
 	require.True(t, patch.GetOtherSettings().AllowServiceTier)
 	require.Equal(t, int64(10), *patch.Priority)
 }
+
+func TestValidateChannelWithLocalAnthropicPoolPreservesClaudeIngressSettings(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(
+		&model.Channel{},
+		&model.UpstreamAccountPool{},
+		&model.UpstreamAccountPoolMember{},
+		&model.UpstreamAccount{},
+		&model.UpstreamAccountEvent{},
+	))
+	originalDB := model.DB
+	model.DB = db
+	t.Cleanup(func() { model.DB = originalDB })
+
+	anthropicPool := model.UpstreamAccountPool{
+		Name: "s4-claude", Platform: constant.UpstreamPlatformAnthropic, CredentialType: constant.UpstreamAccountTypeAPIKey,
+		Status: constant.UpstreamStatusActive, SchedulerConfig: "{}", CreatedAt: 1, UpdatedAt: 1,
+	}
+	require.NoError(t, db.Create(&anthropicPool).Error)
+
+	channel := &model.Channel{
+		Type: constant.ChannelTypeAnthropic, Name: "s4-claude-channel", Key: "",
+		CredentialSource: constant.ChannelCredentialSourceAccountPool, UpstreamAccountPoolId: &anthropicPool.Id,
+	}
+	channel.SetOtherSettings(dto.ChannelOtherSettings{
+		ClaudeMessagesOnly:     true,
+		ClaudeSessionMetadata:  true,
+		ClaudeClientLimitMode:  dto.ClaudeClientLimitModeHeaderOnly,
+		ClaudeAllowedClients:   []string{"cli", "claude-desktop-3p"},
+		ProbeRedirectChannelId: 15,
+	})
+
+	require.NoError(t, validateChannel(channel, true))
+	preserved := channel.GetOtherSettings()
+	require.True(t, preserved.ClaudeMessagesOnly)
+	require.True(t, preserved.ClaudeSessionMetadata)
+	require.Equal(t, dto.ClaudeClientLimitModeHeaderOnly, preserved.ClaudeClientLimitMode)
+	require.Equal(t, []string{"cli", "claude-desktop-3p"}, preserved.ClaudeAllowedClients)
+	require.Equal(t, 15, preserved.ProbeRedirectChannelId)
+}

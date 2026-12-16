@@ -558,3 +558,50 @@ func createTeamLinkedTestAccount(t *testing.T, name, accountType, teamID string)
 	require.NoError(t, CreateUpstreamAccount(&input))
 	return input.Account
 }
+
+func TestApplyUpstreamAccountErrorAnthropicAPIKeyGatewaySemantics(t *testing.T) {
+	setupUpstreamAdminTestDB(t)
+	input := UpstreamAccountCreateInput{
+		Account: model.UpstreamAccount{
+			Name: "s4-site-router", Platform: constant.UpstreamPlatformAnthropic, Type: constant.UpstreamAccountTypeAPIKey,
+			Extra: `{"anthropic_passthrough":true}`, Concurrency: 10, Priority: 1, Weight: 1,
+			Status: constant.UpstreamStatusActive, Schedulable: true, AutoPauseOnExpired: true,
+		},
+		Credentials: map[string]any{
+			"api_key":  "site-router-secret",
+			"base_url": "https://api.example.com",
+		},
+	}
+	require.NoError(t, CreateUpstreamAccount(&input))
+	accountID := input.Account.Id
+
+	// 502/503 from an Anthropic API key gateway triggers in-pool failover without locking the account.
+	badGateway := types.NewErrorWithStatusCode(errors.New("upstream unavailable"), types.ErrorCodeBadResponseStatusCode, http.StatusBadGateway)
+	require.Equal(t, UpstreamAccountErrorRetryAccount, ApplyUpstreamAccountError(accountID, 0, badGateway))
+	var updated model.UpstreamAccount
+	require.NoError(t, model.DB.First(&updated, accountID).Error)
+	require.Equal(t, constant.UpstreamStatusActive, updated.Status)
+	require.True(t, updated.Schedulable)
+	require.Nil(t, updated.TempUnschedulableUntil)
+
+	// 429 with a long Retry-After is capped at 60s and clears multi-hour session windows.
+	rateErr := types.NewErrorWithStatusCode(errors.New("rate limited"), types.ErrorCodeBadResponseStatusCode, http.StatusTooManyRequests)
+	rateErr.SetUpstreamResponse(http.Header{"Retry-After": []string{"3600"}}, nil)
+	before := time.Now().Unix()
+	require.Equal(t, UpstreamAccountErrorRetryAccount, ApplyUpstreamAccountError(accountID, 0, rateErr))
+	require.NoError(t, model.DB.First(&updated, accountID).Error)
+	require.NotNil(t, updated.RateLimitResetAt)
+	require.LessOrEqual(t, *updated.RateLimitResetAt, before+anthropicAPIKeyRateLimitMaxCooldownSeconds+2)
+	require.GreaterOrEqual(t, *updated.RateLimitResetAt, before+anthropicAPIKeyRateLimitMaxCooldownSeconds-2)
+	require.Nil(t, updated.SessionWindowEnd)
+
+	// Non-HTML 403 uses short 30s cooldown instead of 5m.
+	forbiddenErr := types.NewErrorWithStatusCode(errors.New("forbidden"), types.ErrorCodeBadResponseStatusCode, http.StatusForbidden)
+	forbiddenErr.SetUpstreamResponse(http.Header{"Content-Type": []string{"application/json"}}, []byte(`{"error":{"message":"forbidden"}}`))
+	before403 := time.Now().Unix()
+	require.Equal(t, UpstreamAccountErrorRetryAccount, ApplyUpstreamAccountError(accountID, 0, forbiddenErr))
+	require.NoError(t, model.DB.First(&updated, accountID).Error)
+	require.NotNil(t, updated.TempUnschedulableUntil)
+	require.LessOrEqual(t, *updated.TempUnschedulableUntil, before403+anthropicAPIKeyForbiddenCooldownSeconds+2)
+	require.GreaterOrEqual(t, *updated.TempUnschedulableUntil, before403+anthropicAPIKeyForbiddenCooldownSeconds-2)
+}

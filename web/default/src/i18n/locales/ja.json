@@ -6174,6 +6174,8 @@
     "Claude VSCode": "Claude VSCode",
     "Keep at least one client selected. Official CLI, Desktop Code, Local Agent and Electron probe are enabled by default": "Keep at least one client selected. Official CLI, Desktop Code, Local Agent and Electron probe are enabled by default",
     "Redirect channel ID (probes & non-whitelisted clients)": "Redirect channel ID (probes & non-whitelisted clients)",
-    "Unified target channel ID for diverting traffic away from this channel: (1) availability probes are sent there first and fall back here once if that attempt fails before output; (2) when official Claude client whitelist is enabled, non-whitelisted requests are diverted there without falling back here. Leave empty or 0 to disable": "Unified target channel ID for diverting traffic away from this channel: (1) availability probes are sent there first and fall back here once if that attempt fails before output; (2) when official Claude client whitelist is enabled, non-whitelisted requests are diverted there without falling back here. Leave empty or 0 to disable"
+    "Unified target channel ID for diverting traffic away from this channel: (1) availability probes are sent there first and fall back here once if that attempt fails before output; (2) when official Claude client whitelist is enabled, non-whitelisted requests are diverted there without falling back here. Leave empty or 0 to disable": "Unified target channel ID for diverting traffic away from this channel: (1) availability probes are sent there first and fall back here once if that attempt fails before output; (2) when official Claude client whitelist is enabled, non-whitelisted requests are diverted there without falling back here. Leave empty or 0 to disable",
+    "Anthropic API Key / Gateway": "Anthropic API キー / ゲートウェイ",
+    "Site Router, compatible relay, or official API Key": "Site Router、互換リレー、または公式 API キー"
   }
 }

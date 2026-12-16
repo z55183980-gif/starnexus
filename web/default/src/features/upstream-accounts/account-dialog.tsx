@@ -526,8 +526,8 @@ export function AccountDialog({
       },
       {
         value: 'apikey' as const,
-        title: t('Claude Console'),
-        description: t('Anthropic API Key'),
+        title: t('Anthropic API Key / Gateway'),
+        description: t('Site Router, compatible relay, or official API Key'),
         icon: Key01Icon,
       },
       {
@@ -575,13 +575,20 @@ export function AccountDialog({
       ...current,
       platform,
       type: 'oauth',
+      anthropicPassthrough: false,
       poolIds: [],
     }))
   }
 
   const changeAccountType = (type: UpstreamAccountType) => {
     if (account) return
-    setDraft((current) => ({ ...current, type, poolIds: [] }))
+    setDraft((current) => ({
+      ...current,
+      type,
+      anthropicPassthrough:
+        current.platform === 'anthropic' && type === 'apikey',
+      poolIds: [],
+    }))
   }
 
   const startOAuth = async () => {

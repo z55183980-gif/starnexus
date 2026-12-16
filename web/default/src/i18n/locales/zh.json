@@ -6174,6 +6174,8 @@
     "Claude VSCode": "Claude VSCode 插件",
     "Keep at least one client selected. Official CLI, Desktop Code, Local Agent and Electron probe are enabled by default": "至少保留一项。默认放行官方 CLI、桌面版 Code、桌面版 Local Agent 及 Electron 探测",
     "Redirect channel ID (probes & non-whitelisted clients)": "分流转发渠道 ID（探测 / 非白名单客户端）",
-    "Unified target channel ID for diverting traffic away from this channel: (1) availability probes are sent there first and fall back here once if that attempt fails before output; (2) when official Claude client whitelist is enabled, non-whitelisted requests are diverted there without falling back here. Leave empty or 0 to disable": "统一分流目标渠道 ID：① 可用性探测请求（非流式、max_tokens ≤ 64、无工具、仅一条简短用户消息）先发往该渠道，若输出前失败回退本渠道一次；② 开启官方 Claude 客户端白名单时，非白名单请求自动分流至此渠道（不回退本渠道）。留空或填 0 表示关闭"
+    "Unified target channel ID for diverting traffic away from this channel: (1) availability probes are sent there first and fall back here once if that attempt fails before output; (2) when official Claude client whitelist is enabled, non-whitelisted requests are diverted there without falling back here. Leave empty or 0 to disable": "统一分流目标渠道 ID：① 可用性探测请求（非流式、max_tokens ≤ 64、无工具、仅一条简短用户消息）先发往该渠道，若输出前失败回退本渠道一次；② 开启官方 Claude 客户端白名单时，非白名单请求自动分流至此渠道（不回退本渠道）。留空或填 0 表示关闭",
+    "Anthropic API Key / Gateway": "Anthropic 兼容网关 / API Key",
+    "Site Router, compatible relay, or official API Key": "Site Router、兼容中转或官方 API Key"
   }
 }
