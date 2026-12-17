@@ -176,6 +176,9 @@ func isEmoji(r rune) bool {
 
 // 辅助：判断是否为数学符号
 func isMathSymbol(r rune) bool {
+	if r < 128 {
+		return false
+	}
 	// 数学运算符和符号
 	// 基本数学符号：∑ ∫ ∂ √ ∞ ≤ ≥ ≠ ≈ ± × ÷
 	// 上下标数字：² ³ ¹ ⁴ ⁵ ⁶ ⁷ ⁸ ⁹ ⁰

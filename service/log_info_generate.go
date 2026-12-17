@@ -91,6 +91,9 @@ func GenerateTextOtherInfo(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, m
 		other["frt_source"] = "upstream_generation"
 	}
 	other["frt"] = float64(frt)
+	if relayInfo.FirstContentMs != nil && *relayInfo.FirstContentMs >= 0 {
+		other["first_content_ms"] = *relayInfo.FirstContentMs
+	}
 	if relayInfo.ContentTimingTracked {
 		// Match Sub2API: use the generation receipt when available, otherwise
 		// the first upstream SSE data event (including ping/message_start).

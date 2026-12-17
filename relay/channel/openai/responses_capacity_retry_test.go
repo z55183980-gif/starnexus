@@ -278,3 +278,118 @@ func TestResponsesStreamDataStartsClientOutput(t *testing.T) {
 		})
 	}
 }
+
+func TestResponsesStreamSingleAccountPoolFlushesPreludeAndTracksDualTiming(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setStreamTestTimeout(t)
+
+	recorder := newStreamFlushRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+	common.SetContextKey(c, constant.ContextKeyChannelCredentialSource, constant.ChannelCredentialSourceAccountPool)
+	common.SetContextKey(c, constant.ContextKeyUpstreamAccountFailoverAvailable, false)
+
+	start := time.Now().Add(-50 * time.Millisecond)
+	info := &relaycommon.RelayInfo{
+		StartTime:         start,
+		LogStartTime:      start,
+		FirstResponseTime: start.Add(-time.Second),
+		StreamStatus:      relaycommon.NewStreamStatus(),
+	}
+	info.StartFirstTokenAttempt(start)
+
+	reader, writer := io.Pipe()
+	done := make(chan *types.NewAPIError, 1)
+	go func() {
+		_, apiErr := OaiResponsesStreamHandler(c, info, &http.Response{Body: reader})
+		done <- apiErr
+	}()
+
+	_, err := io.WriteString(writer, "data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_single\"}}\n\n")
+	require.NoError(t, err)
+	select {
+	case <-recorder.flushCh:
+	case <-time.After(time.Second):
+		t.Fatal("single-account pool must flush response.created immediately without staging prelude")
+	}
+	require.Eventually(t, info.HasSendResponse, time.Second, time.Millisecond)
+	require.Nil(t, info.FirstContentMs, "lifecycle frame must not set FirstContentMs")
+	frtMs := info.FirstResponseTime.Sub(info.GetLogStartTime()).Milliseconds()
+
+	time.Sleep(30 * time.Millisecond)
+	_, err = io.WriteString(writer, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"hello\"}\n\n")
+	require.NoError(t, err)
+	select {
+	case <-recorder.flushCh:
+	case <-time.After(time.Second):
+		t.Fatal("output delta was not flushed")
+	}
+	require.Eventually(t, func() bool { return info.FirstContentMs != nil }, time.Second, time.Millisecond)
+	require.Greater(t, *info.FirstContentMs, frtMs)
+
+	_, err = io.WriteString(writer, "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_single\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1,\"total_tokens\":2}}}\n\n")
+	require.NoError(t, err)
+	require.NoError(t, writer.Close())
+	select {
+	case apiErr := <-done:
+		require.Nil(t, apiErr)
+	case <-time.After(2 * time.Second):
+		t.Fatal("Responses stream handler did not finish")
+	}
+}
+
+func TestResponsesStreamMultiAccountPoolRecordsFRTWhilePreludeStaged(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	setStreamTestTimeout(t)
+
+	recorder := newStreamFlushRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+	common.SetContextKey(c, constant.ContextKeyChannelCredentialSource, constant.ChannelCredentialSourceAccountPool)
+	common.SetContextKey(c, constant.ContextKeyUpstreamAccountFailoverAvailable, true)
+
+	start := time.Now().Add(-50 * time.Millisecond)
+	info := &relaycommon.RelayInfo{
+		StartTime:         start,
+		LogStartTime:      start,
+		FirstResponseTime: start.Add(-time.Second),
+		StreamStatus:      relaycommon.NewStreamStatus(),
+	}
+	info.StartFirstTokenAttempt(start)
+
+	reader, writer := io.Pipe()
+	done := make(chan *types.NewAPIError, 1)
+	go func() {
+		_, apiErr := OaiResponsesStreamHandler(c, info, &http.Response{Body: reader})
+		done <- apiErr
+	}()
+
+	_, err := io.WriteString(writer, "data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_staged\"}}\n\n")
+	require.NoError(t, err)
+	require.Eventually(t, info.HasSendResponse, time.Second, time.Millisecond, "FRT must be recorded on first upstream lifecycle frame even when prelude is staged")
+	require.Zero(t, info.SendResponseCount, "SendResponseCount must stay 0 while prelude is staged")
+	require.Empty(t, recorder.BodyString(), "prelude must remain buffered until client output starts")
+	require.Nil(t, info.FirstContentMs)
+	frtMs := info.FirstResponseTime.Sub(info.GetLogStartTime()).Milliseconds()
+
+	time.Sleep(30 * time.Millisecond)
+	_, err = io.WriteString(writer, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"ok\"}\n\n")
+	require.NoError(t, err)
+	select {
+	case <-recorder.flushCh:
+	case <-time.After(time.Second):
+		t.Fatal("staged prelude and output delta were not flushed")
+	}
+	require.Eventually(t, func() bool { return info.FirstContentMs != nil }, time.Second, time.Millisecond)
+	require.Greater(t, *info.FirstContentMs, frtMs)
+
+	_, err = io.WriteString(writer, "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_staged\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1,\"total_tokens\":2}}}\n\n")
+	require.NoError(t, err)
+	require.NoError(t, writer.Close())
+	select {
+	case apiErr := <-done:
+		require.Nil(t, apiErr)
+	case <-time.After(2 * time.Second):
+		t.Fatal("Responses stream handler did not finish")
+	}
+}

@@ -393,12 +393,25 @@ func CountAudioTokenOutput(audioBase64 string, audioFormat string) (int, error) 
 	return int(duration / 60 * 200 / 0.24), nil
 }
 
-// CountTextToken 统计文本的token数量，仅OpenAI模型使用tokenizer，其余模型使用估算
+func fastEstimateLargeOpenAITextTokens(model string, text string) int {
+	estimated := EstimateTokenByModel(model, text)
+	byteFloor := (len(text) + 3) / 4
+	if byteFloor > estimated {
+		return byteFloor
+	}
+	return estimated
+}
+
+// CountTextToken 统计文本的token数量，仅OpenAI短文本使用tokenizer，超长文本及非OpenAI模型使用线性估算
 func CountTextToken(text string, model string) int {
 	if text == "" {
 		return 0
 	}
 	if common.IsOpenAITextModel(model) {
+		fastThreshold := constant.TokenizerFastEstimateBytes
+		if fastThreshold > 0 && len(text) > fastThreshold {
+			return fastEstimateLargeOpenAITextTokens(model, text)
+		}
 		tokenEncoder := getTokenEncoder(model)
 		return getTokenNum(tokenEncoder, text)
 	} else {

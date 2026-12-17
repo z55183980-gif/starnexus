@@ -49,6 +49,7 @@ const (
 	ContextKeyUpstreamProxyId                      ContextKey = "upstream_proxy_id"
 	ContextKeyUpstreamAccountLeaseId               ContextKey = "upstream_account_lease_id"
 	ContextKeyUpstreamAccountSelection             ContextKey = "upstream_account_selection"
+	ContextKeyUpstreamAccountFailoverAvailable     ContextKey = "upstream_account_failover_available"
 	ContextKeyUpstreamAccountExcluded              ContextKey = "upstream_account_excluded_ids"
 	ContextKeyUpstreamAccountPreferredId           ContextKey = "upstream_account_preferred_id"
 	ContextKeyUpstreamAccountPreferredRequired     ContextKey = "upstream_account_preferred_required"

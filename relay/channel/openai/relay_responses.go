@@ -110,8 +110,14 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 
 	defer service.CloseResponseBodyGracefully(resp)
 
+	if info != nil {
+		info.ContentTimingTracked = true
+		info.FirstContentMs = nil
+	}
+
 	accumulator := NewResponsesEventAccumulator()
-	stageCapacityPrelude := common.GetContextKeyString(c, appconstant.ContextKeyChannelCredentialSource) == appconstant.ChannelCredentialSourceAccountPool
+	stageCapacityPrelude := common.GetContextKeyString(c, appconstant.ContextKeyChannelCredentialSource) == appconstant.ChannelCredentialSourceAccountPool &&
+		service.UpstreamAccountFailoverAvailable(c)
 	type stagedResponsesEvent struct {
 		response dto.ResponsesStreamResponse
 		data     string
@@ -130,6 +136,9 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 		}
 		info.SendResponseCount++
 		info.SetFirstResponseTime()
+		if ResponsesStreamDataStartsClientOutput(data, &streamResponse) {
+			info.RecordFirstContentTime()
+		}
 		service.RecordDeliveredResponsesHTTPEvent(c, []byte(clientData))
 		return nil
 	}
@@ -178,6 +187,9 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 					return
 				}
 			}
+		}
+		if IsResponsesFirstFrameEvent(streamResponse) {
+			info.SetFirstResponseTime()
 		}
 		if stageCapacityPrelude && !clientOutputStarted && !ResponsesStreamDataStartsClientOutput(data, streamResponse) {
 			prelude = append(prelude, stagedResponsesEvent{response: *streamResponse, data: data})

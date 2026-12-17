@@ -9,6 +9,7 @@ var MaxFileDownloadMB int
 var StreamScannerMaxBufferMB int
 var ForceStreamOption bool
 var CountToken bool
+var TokenizerFastEstimateBytes = 64 * 1024
 var GetMediaToken bool
 var GetMediaTokenNotStream bool
 var UpdateTask bool

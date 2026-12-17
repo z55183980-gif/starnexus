@@ -22,10 +22,18 @@ func TestMessagesTimingDisplayMatchesSub2API(t *testing.T) {
 	info.FirstContentMs, info.GenerationFirstTokenMs = &first, &generation
 	other = GenerateTextOtherInfo(c, info, 1, 1, 1, 2259, .05, -1, -1)
 	require.Equal(t, float64(20000), other["frt"])
+	require.Equal(t, int64(45000), other["first_content_ms"])
 	require.Equal(t, "upstream_generation", other["frt_source"])
 	require.Equal(t, generation, other["generation_first_token_ms"])
 	require.Equal(t, 2259, other["cache_tokens"])
 	require.Equal(t, start.Add(30*time.Second), info.FirstResponseTime)
+
+	// Without a generation receipt, frt keeps upstream_sse while first_content_ms preserves content timing.
+	info.GenerationFirstTokenMs = nil
+	other = GenerateTextOtherInfo(c, info, 1, 1, 1, 2259, .05, -1, -1)
+	require.Equal(t, float64(30000), other["frt"])
+	require.Equal(t, int64(45000), other["first_content_ms"])
+	require.Equal(t, "upstream_sse", other["frt_source"])
 
 	// A missing/invalid receipt keeps the original SSE measurement, even if
 	// actual content was delivered much later. A zero receipt is valid.

@@ -912,6 +912,7 @@ func (s *responsesWebSocketSession) readUpstream(upstream *responsesWSUpstreamCo
 					turn.upstreamEventCount++
 					if openairelay.ResponsesStreamDataStartsClientOutput(string(data), event) {
 						turn.upstreamOutputStarted = true
+						turn.info.RecordFirstContentTime()
 					}
 					safePrelude := isResponsesWSCapacitySafePrelude(event, data)
 					if safePrelude {
@@ -1201,6 +1202,7 @@ func shouldHoldResponsesWSCapacityPrelude(turn *responsesWebSocketTurn, event *d
 		return false
 	}
 	return turn.channel.CredentialSource == appconstant.ChannelCredentialSourceAccountPool &&
+		service.UpstreamAccountFailoverAvailable(turn.ctx) &&
 		responsesWSModeUsesUpstreamWebSocket(turn.upstreamMode) &&
 		!turn.capacityRetryBlocked &&
 		turn.replayCount == turn.capacityRetryCount &&
@@ -1674,6 +1676,7 @@ func (s *responsesWebSocketSession) runSSETurn(turn *responsesWebSocketTurn) {
 		turn.upstreamEvent = true
 		if openairelay.ResponsesStreamDataStartsClientOutput(string(data), event) {
 			turn.upstreamOutputStarted = true
+			turn.info.RecordFirstContentTime()
 		}
 		turn.clearSSEReplayState()
 		turn.info.ReceivedResponseCount++

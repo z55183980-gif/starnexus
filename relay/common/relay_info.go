@@ -751,6 +751,23 @@ func (info *RelayInfo) SetFirstResponseTime() {
 	}
 }
 
+// RecordFirstContentTime records elapsed milliseconds from the attempt log start
+// to the first client-visible content output once per attempt.
+func (info *RelayInfo) RecordFirstContentTime() {
+	if info == nil || info.FirstContentMs != nil {
+		return
+	}
+	start := info.GetLogStartTime()
+	if start.IsZero() {
+		return
+	}
+	ms := time.Since(start).Milliseconds()
+	if ms < 0 {
+		ms = 0
+	}
+	info.FirstContentMs = &ms
+}
+
 // SetLogStartTime updates the start point used by usage logs and performance
 // metrics. It does not change StartTime used by request-level billing and control.
 func (info *RelayInfo) SetLogStartTime(start time.Time) {

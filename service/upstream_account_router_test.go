@@ -962,3 +962,56 @@ func createRouterTestMappedAccount(t *testing.T, name string, poolId int, modelM
 	require.NoError(t, CreateUpstreamAccount(&input))
 	return input.Account
 }
+
+func TestUpstreamAccountRouterHasFailoverCandidate(t *testing.T) {
+	setupUpstreamAdminTestDB(t)
+	ctx := context.Background()
+
+	pool := model.UpstreamAccountPool{
+		Name: "failover-availability-pool", Platform: constant.UpstreamPlatformOpenAI,
+		CredentialType: constant.UpstreamAccountTypeOAuth, Status: constant.UpstreamStatusActive,
+		SchedulerConfig: `{"version":2,"session_affinity_enabled":true,"session_affinity_ttl_seconds":3600}`,
+	}
+	require.NoError(t, CreateUpstreamAccountPool(&pool))
+
+	first := createRouterTestAccount(t, "primary", pool.Id, nil)
+	disabledInput := UpstreamAccountCreateInput{
+		Account: model.UpstreamAccount{
+			Name: "unschedulable", Platform: constant.UpstreamPlatformOpenAI, Type: constant.UpstreamAccountTypeOAuth,
+			Extra: "{}", Concurrency: 1, Priority: 1, Weight: 1,
+			Status: constant.UpstreamStatusActive, Schedulable: false, AutoPauseOnExpired: true,
+		},
+		Credentials: map[string]any{"access_token": "disabled-secret", "account_id": "acct-disabled"},
+		PoolIds:     []int{pool.Id},
+	}
+	require.NoError(t, CreateUpstreamAccount(&disabledInput))
+
+	router, err := NewUpstreamAccountRouter(NewLocalUpstreamAccountLeaseManager(), time.Minute)
+	require.NoError(t, err)
+
+	req := UpstreamAccountSelectionRequest{
+		PoolId: pool.Id, ChannelType: constant.ChannelTypeCodex, Model: "gpt-5.6-sol",
+		RequestPath: "/v1/responses", AccountAffinitySeed: "failover-check-session", AccountAffinityKeyFP: "fp1",
+	}
+	singleSel, err := router.Select(ctx, req)
+	require.NoError(t, err)
+	require.Equal(t, first.Id, singleSel.Account.Id)
+	require.False(t, singleSel.HasFailoverCandidate, "pool with only one schedulable account must report no failover candidate")
+	require.NoError(t, singleSel.Lease.Release(ctx))
+
+	second := createRouterTestAccount(t, "backup", pool.Id, nil)
+	stickySel, err := router.Select(ctx, req)
+	require.NoError(t, err)
+	require.Equal(t, first.Id, stickySel.Account.Id)
+	require.True(t, stickySel.HasFailoverCandidate, "sticky selection must still report failover availability from backup account")
+	require.NoError(t, stickySel.Lease.Release(ctx))
+
+	lastReq := req
+	lastReq.AccountAffinitySeed = ""
+	lastReq.ExcludedIds = map[int]struct{}{first.Id: {}}
+	lastSel, err := router.Select(ctx, lastReq)
+	require.NoError(t, err)
+	require.Equal(t, second.Id, lastSel.Account.Id)
+	require.False(t, lastSel.HasFailoverCandidate, "last remaining unexcluded account must report no failover candidate")
+	require.NoError(t, lastSel.Lease.Release(ctx))
+}

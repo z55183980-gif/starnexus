@@ -561,6 +561,7 @@ func setupContextForSelectedChannel(c *gin.Context, channel *model.Channel, mode
 	common.SetContextKey(c, constant.ContextKeyUpstreamProxyId, 0)
 	common.SetContextKey(c, constant.ContextKeyUpstreamAccountLeaseId, "")
 	common.SetContextKey(c, constant.ContextKeyUpstreamAccountMappedModel, "")
+	c.Set(string(constant.ContextKeyUpstreamAccountFailoverAvailable), nil)
 	// Do not let an account-less channel or the next failover attempt inherit
 	// the previous account's billing multiplier. setupLocalUpstreamAccount
 	// overwrites this with the selected account's value when one is configured.
@@ -805,6 +806,7 @@ func setupLocalUpstreamAccount(c *gin.Context, channel *model.Channel, modelName
 	}
 	common.SetContextKey(c, constant.ContextKeyUpstreamAccountLeaseId, selection.Lease.Id)
 	common.SetContextKey(c, constant.ContextKeyUpstreamAccountSelection, selection)
+	common.SetContextKey(c, constant.ContextKeyUpstreamAccountFailoverAvailable, selection.HasFailoverCandidate)
 	requestId := c.GetString(common.RequestIdKey)
 	service.RecordUpstreamAccountEventAsync(service.UpstreamAccountEventInput{
 		AccountId: selection.Account.Id, PoolId: selection.Pool.Id, ProxyId: proxyId,

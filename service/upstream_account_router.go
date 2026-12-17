@@ -19,6 +19,7 @@ import (
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/types"
+	"github.com/gin-gonic/gin"
 )
 
 type UpstreamAccountSelectionRequest struct {
@@ -120,10 +121,11 @@ type UpstreamAccountSelection struct {
 	ModelMapped      bool
 	Proxy            *model.UpstreamProxy
 	ProxyURL         string
-	Lease            *UpstreamAccountLease
-	Affinity         *UpstreamAccountAffinitySelectionInfo
-	AffinityFallback *UpstreamAccountAffinityFallbackInfo
-	ClaudeTraffic    *ClaudePoolTrafficRoutingInfo
+	Lease                *UpstreamAccountLease
+	Affinity             *UpstreamAccountAffinitySelectionInfo
+	AffinityFallback     *UpstreamAccountAffinityFallbackInfo
+	ClaudeTraffic        *ClaudePoolTrafficRoutingInfo
+	HasFailoverCandidate bool
 
 	leaseTTL      time.Duration
 	refreshCancel context.CancelFunc
@@ -538,7 +540,7 @@ func (router *UpstreamAccountRouter) selectWithoutAccountAffinity(ctx context.Co
 	if policyErr != nil {
 		return nil, policyErr
 	}
-	candidates, exclusions, err := router.loadCandidates(ctx, pool, schedulerConfig, claudeDecision, allowedTypes, request, request.ExcludedIds)
+	candidates, eligiblePoolCount, exclusions, err := router.loadCandidates(ctx, pool, schedulerConfig, claudeDecision, allowedTypes, request, request.ExcludedIds)
 	if err != nil {
 		return nil, err
 	}
@@ -567,6 +569,7 @@ func (router *UpstreamAccountRouter) selectWithoutAccountAffinity(ctx context.Co
 	}()
 	for {
 		concurrencyFull := false
+		rejectedPermanent := 0
 		orderedCandidates := weightedUpstreamCandidateOrder(candidates, schedulerConfig)
 		if !request.RequirePreferred {
 			orderedCandidates = preferUpstreamAccountCandidate(orderedCandidates, request.PreferredAccountId)
@@ -585,41 +588,48 @@ func (router *UpstreamAccountRouter) selectWithoutAccountAffinity(ctx context.Co
 			if decryptErr != nil {
 				_ = lease.Release(context.Background())
 				exclusions["credential_invalid"]++
+				rejectedPermanent++
 				continue
 			}
 			options, optionsErr := model.ParseUpstreamAccountOptionsWithCredentials(candidate.account.Extra, credentials)
 			if optionsErr != nil {
 				_ = lease.Release(context.Background())
 				exclusions["option_invalid"]++
+				rejectedPermanent++
 				continue
 			}
 			if candidate.account.Platform == constant.UpstreamPlatformOpenAI && !options.SupportsOpenAIEndpoint(request.RequestPath) {
 				_ = lease.Release(context.Background())
 				exclusions["endpoint_unsupported"]++
+				rejectedPermanent++
 				continue
 			}
 			mappedModel, modelMapped, modelSupported := resolveUpstreamAccountModel(&candidate.account, credentials, options, request.Model, request.CompactRequest, schedulerConfig.DefaultMappedModel)
 			if !modelSupported {
 				_ = lease.Release(context.Background())
 				exclusions["model_unsupported"]++
+				rejectedPermanent++
 				continue
 			}
 			if IsUpstreamAccountModelTransientBlockedContext(ctx, candidate.account.Id, mappedModel) {
 				_ = lease.Release(context.Background())
 				exclusions["model_capacity_transient"]++
+				rejectedPermanent++
 				continue
 			}
 			proxy, proxyURL, proxyErr := resolveUpstreamProxy(ctx, &candidate.account, &pool, request.ChannelProxy)
 			if proxyErr != nil {
 				_ = lease.Release(context.Background())
 				exclusions["proxy_unavailable"]++
+				rejectedPermanent++
 				continue
 			}
 			return &UpstreamAccountSelection{
 				Pool: pool, Account: candidate.account, Credentials: credentials,
 				MappedModel: mappedModel, ModelMapped: modelMapped,
 				Proxy: proxy, ProxyURL: proxyURL, Lease: lease, leaseTTL: router.leaseTTL,
-				ClaudeTraffic: buildClaudePoolTrafficSelectionInfo(claudeDecision, candidate.accountRole),
+				ClaudeTraffic:        buildClaudePoolTrafficSelectionInfo(claudeDecision, candidate.accountRole),
+				HasFailoverCandidate: eligiblePoolCount-1-rejectedPermanent > 0,
 			}, nil
 		}
 		lastConcurrencyFull = concurrencyFull
@@ -707,15 +717,34 @@ func (selection *UpstreamAccountSelection) Release(ctx context.Context) error {
 	return selection.releaseErr
 }
 
-func (router *UpstreamAccountRouter) loadCandidates(ctx context.Context, pool model.UpstreamAccountPool, schedulerConfig model.UpstreamAccountSchedulerConfig, claudeDecision *claudePoolTrafficDecision, allowedTypes map[string]struct{}, request UpstreamAccountSelectionRequest, excludedIds map[int]struct{}) ([]upstreamAccountCandidate, map[string]int, error) {
+// UpstreamAccountFailoverAvailable reports whether the selected account pool
+// has at least one alternative eligible account for failover. Defaults to
+// true when the context key is absent (e.g. unit tests constructing bare
+// gin contexts without running distributor account selection).
+func UpstreamAccountFailoverAvailable(c *gin.Context) bool {
+	if c == nil {
+		return true
+	}
+	raw, ok := common.GetContextKey(c, constant.ContextKeyUpstreamAccountFailoverAvailable)
+	if !ok {
+		return true
+	}
+	available, ok := raw.(bool)
+	if !ok {
+		return true
+	}
+	return available
+}
+
+func (router *UpstreamAccountRouter) loadCandidates(ctx context.Context, pool model.UpstreamAccountPool, schedulerConfig model.UpstreamAccountSchedulerConfig, claudeDecision *claudePoolTrafficDecision, allowedTypes map[string]struct{}, request UpstreamAccountSelectionRequest, excludedIds map[int]struct{}) ([]upstreamAccountCandidate, int, map[string]int, error) {
 	var members []model.UpstreamAccountPoolMember
 	if err := model.DB.Where("pool_id = ?", pool.Id).Find(&members).Error; err != nil {
-		return nil, nil, err
+		return nil, 0, nil, err
 	}
 	exclusions := make(map[string]int)
 	if len(members) == 0 {
 		exclusions["pool_empty"] = 1
-		return nil, exclusions, nil
+		return nil, 0, exclusions, nil
 	}
 	accountIds := make([]int, 0, len(members))
 	for _, member := range members {
@@ -723,11 +752,11 @@ func (router *UpstreamAccountRouter) loadCandidates(ctx context.Context, pool mo
 	}
 	var accounts []model.UpstreamAccount
 	if err := model.DB.Where("id IN ?", accountIds).Find(&accounts).Error; err != nil {
-		return nil, nil, err
+		return nil, 0, nil, err
 	}
 	leaseCounts, err := router.leaseManager.CountBatch(ctx, accountIds)
 	if err != nil {
-		return nil, nil, err
+		return nil, 0, nil, err
 	}
 	now := time.Now().Unix()
 	candidates := make([]upstreamAccountCandidate, 0, len(accounts))
@@ -789,7 +818,7 @@ func (router *UpstreamAccountRouter) loadCandidates(ctx context.Context, pool mo
 		})
 	}
 	if len(candidates) == 0 {
-		return nil, exclusions, nil
+		return nil, 0, exclusions, nil
 	}
 	if routed := routedUpstreamCandidates(pool, schedulerConfig, request.Model, candidates); len(routed) > 0 {
 		exclusions["outside_model_route"] += len(candidates) - len(routed)
@@ -798,21 +827,22 @@ func (router *UpstreamAccountRouter) loadCandidates(ctx context.Context, pool mo
 	if claudeDecision != nil {
 		candidates = filterAndRankClaudePoolCandidates(candidates, claudeDecision, exclusions)
 		if len(candidates) == 0 {
-			return nil, exclusions, nil
+			return nil, 0, exclusions, nil
 		}
 	}
+	eligiblePoolCount := len(candidates)
 	// A continued native WebSocket must stay on the same account, but the
 	// preferred account must still be eligible for the configured model route.
 	if request.PreferredAccountId > 0 && request.RequirePreferred {
 		for _, candidate := range candidates {
 			if candidate.account.Id == request.PreferredAccountId {
-				return []upstreamAccountCandidate{candidate}, exclusions, nil
+				return []upstreamAccountCandidate{candidate}, eligiblePoolCount, exclusions, nil
 			}
 		}
 		exclusions["preferred_account_unavailable"]++
-		return nil, exclusions, nil
+		return nil, 0, exclusions, nil
 	}
-	return candidates, exclusions, nil
+	return candidates, eligiblePoolCount, exclusions, nil
 }
 
 type upstreamAccountCapabilities struct {
