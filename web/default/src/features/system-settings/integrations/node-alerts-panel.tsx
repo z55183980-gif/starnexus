@@ -8,7 +8,6 @@ import {
   Card,
   CardAction,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
@@ -58,8 +57,7 @@ function formatAlertTime(timestamp: number) {
 export function NodeAlertsPanel() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const { unreadCount, markRead, isMarkingRead } =
-    useRoutingNodeAlertUnread()
+  const { unreadCount, markRead, isMarkingRead } = useRoutingNodeAlertUnread()
   const alertsQuery = useQuery({
     queryKey: ['routing-node-alerts', 'active'],
     queryFn: () => getRoutingNodeAlerts({ limit: 50 }),
@@ -113,155 +111,171 @@ export function NodeAlertsPanel() {
     }
   }
 
+  const markReadButton = unreadCount > 0 && (
+    <Button
+      size='sm'
+      variant='outline'
+      disabled={isMarkingRead}
+      onClick={handleMarkRead}
+    >
+      {isMarkingRead && <Spinner data-icon='inline-start' />}
+      {t('Mark alerts as read')}
+    </Button>
+  )
+
+  if (alertsQuery.isLoading) {
+    return (
+      <div className='bg-card text-muted-foreground flex items-center gap-2 rounded-lg border px-3.5 py-2 text-sm'>
+        <Spinner />
+        <span>{t('Loading...')}</span>
+      </div>
+    )
+  }
+
+  if (alertsQuery.isError) {
+    return (
+      <Alert variant='destructive' className='px-3.5 py-2.5'>
+        <AlertTitle>{t('Failed to load node alerts')}</AlertTitle>
+        <AlertDescription>{t('Please try again later')}</AlertDescription>
+      </Alert>
+    )
+  }
+
+  if (alerts.length === 0) {
+    return (
+      <div className='bg-card flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3.5 py-2 text-sm'>
+        <div className='flex min-w-0 flex-wrap items-center gap-2'>
+          <span
+            aria-hidden='true'
+            className='size-2 shrink-0 rounded-full bg-emerald-500'
+          />
+          <span className='font-medium'>
+            {t('All monitored nodes are healthy')}
+          </span>
+          <span
+            aria-hidden='true'
+            className='text-muted-foreground hidden sm:inline'
+          >
+            ·
+          </span>
+          <span className='text-muted-foreground text-xs'>
+            {t('No active warning or critical alerts.')}
+          </span>
+        </div>
+        {markReadButton}
+      </div>
+    )
+  }
+
   return (
     <Card>
-      <CardHeader>
-        <CardTitle>{t('Node alerts')}</CardTitle>
-        <CardDescription>
-          {t(
-            'Server-side rules continuously evaluate node heartbeats and resource pressure.'
-          )}
-        </CardDescription>
-        {unreadCount > 0 && (
-          <CardAction>
-            <Button
-              size='sm'
-              variant='outline'
-              disabled={isMarkingRead}
-              onClick={handleMarkRead}
-            >
-              {isMarkingRead && <Spinner data-icon='inline-start' />}
-              {t('Mark alerts as read')}
-            </Button>
-          </CardAction>
-        )}
+      <CardHeader className='py-3'>
+        <CardTitle className='flex flex-wrap items-center gap-2 text-sm'>
+          <span>{t('Active node alerts')}</span>
+          <Badge variant={criticalCount > 0 ? 'destructive' : 'warning'}>
+            {t('Critical: {{critical}}, Warning: {{warning}}', {
+              critical: criticalCount,
+              warning: warningCount,
+            })}
+          </Badge>
+        </CardTitle>
+        {markReadButton && <CardAction>{markReadButton}</CardAction>}
       </CardHeader>
-      <CardContent className='space-y-4'>
-        {alertsQuery.isLoading ? (
-          <Alert>
-            <Spinner />
-            <AlertTitle>{t('Loading...')}</AlertTitle>
-          </Alert>
-        ) : alertsQuery.isError ? (
-          <Alert variant='destructive'>
-            <AlertTitle>{t('Failed to load node alerts')}</AlertTitle>
-            <AlertDescription>{t('Please try again later')}</AlertDescription>
-          </Alert>
-        ) : alerts.length === 0 ? (
-          <Alert>
-            <AlertTitle>{t('All monitored nodes are healthy')}</AlertTitle>
-            <AlertDescription>
-              {t('No active warning or critical alerts.')}
-            </AlertDescription>
-          </Alert>
-        ) : (
-          <Alert variant={criticalCount > 0 ? 'destructive' : 'default'}>
-            <AlertTitle>{t('Active node alerts')}</AlertTitle>
-            <AlertDescription>
-              {t('Critical: {{critical}}, Warning: {{warning}}', {
-                critical: criticalCount,
-                warning: warningCount,
-              })}
-            </AlertDescription>
-          </Alert>
-        )}
-
-        {alerts.length > 0 && (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t('Severity')}</TableHead>
-                <TableHead>{t('Node')}</TableHead>
-                <TableHead>{t('Rule')}</TableHead>
-                <TableHead>{t('Current value')}</TableHead>
-                <TableHead>{t('Triggered at')}</TableHead>
-                <TableHead className='text-right'>{t('Actions')}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {alerts.map((alert) => {
-                const pending =
-                  actionMutation.isPending &&
-                  actionMutation.variables?.id === alert.id
-                return (
-                  <TableRow key={alert.id}>
-                    <TableCell>
-                      <Badge
-                        variant={
-                          alert.severity === 'critical'
-                            ? 'destructive'
-                            : 'warning'
-                        }
-                      >
-                        {alert.severity === 'critical'
-                          ? t('Critical')
-                          : t('Warning')}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      <div className='font-medium'>{alert.node_name}</div>
-                      <div className='text-muted-foreground font-mono text-xs'>
-                        {alert.node_key}
-                      </div>
-                    </TableCell>
-                    <TableCell>{alertRuleLabel(alert.rule_key, t)}</TableCell>
-                    <TableCell className='font-mono'>
-                      {formatAlertValue(alert)}
-                    </TableCell>
-                    <TableCell>{formatAlertTime(alert.triggered_at)}</TableCell>
-                    <TableCell>
-                      <div className='flex justify-end gap-2'>
-                        {pending ? (
-                          <Spinner />
-                        ) : (
-                          <>
-                            <Button
-                              size='sm'
-                              variant='outline'
-                              disabled={alert.status === 'acknowledged'}
-                              onClick={() =>
-                                actionMutation.mutate({
-                                  id: alert.id,
-                                  action: 'acknowledge',
-                                })
-                              }
-                            >
-                              {t('Acknowledge')}
-                            </Button>
-                            <Button
-                              size='sm'
-                              variant='outline'
-                              onClick={() =>
-                                actionMutation.mutate({
-                                  id: alert.id,
-                                  action: 'silence',
-                                })
-                              }
-                            >
-                              {t('Silence 1 hour')}
-                            </Button>
-                            <Button
-                              size='sm'
-                              variant='secondary'
-                              onClick={() =>
-                                actionMutation.mutate({
-                                  id: alert.id,
-                                  action: 'resolve',
-                                })
-                              }
-                            >
-                              {t('Resolve')}
-                            </Button>
-                          </>
-                        )}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                )
-              })}
-            </TableBody>
-          </Table>
-        )}
+      <CardContent className='pt-0'>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t('Severity')}</TableHead>
+              <TableHead>{t('Node')}</TableHead>
+              <TableHead>{t('Rule')}</TableHead>
+              <TableHead>{t('Current value')}</TableHead>
+              <TableHead>{t('Triggered at')}</TableHead>
+              <TableHead className='text-right'>{t('Actions')}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {alerts.map((alert) => {
+              const pending =
+                actionMutation.isPending &&
+                actionMutation.variables?.id === alert.id
+              return (
+                <TableRow key={alert.id}>
+                  <TableCell>
+                    <Badge
+                      variant={
+                        alert.severity === 'critical'
+                          ? 'destructive'
+                          : 'warning'
+                      }
+                    >
+                      {alert.severity === 'critical'
+                        ? t('Critical')
+                        : t('Warning')}
+                    </Badge>
+                  </TableCell>
+                  <TableCell>
+                    <div className='font-medium'>{alert.node_name}</div>
+                    <div className='text-muted-foreground font-mono text-xs'>
+                      {alert.node_key}
+                    </div>
+                  </TableCell>
+                  <TableCell>{alertRuleLabel(alert.rule_key, t)}</TableCell>
+                  <TableCell className='font-mono'>
+                    {formatAlertValue(alert)}
+                  </TableCell>
+                  <TableCell>{formatAlertTime(alert.triggered_at)}</TableCell>
+                  <TableCell>
+                    <div className='flex justify-end gap-2'>
+                      {pending ? (
+                        <Spinner />
+                      ) : (
+                        <>
+                          <Button
+                            size='sm'
+                            variant='outline'
+                            disabled={alert.status === 'acknowledged'}
+                            onClick={() =>
+                              actionMutation.mutate({
+                                id: alert.id,
+                                action: 'acknowledge',
+                              })
+                            }
+                          >
+                            {t('Acknowledge')}
+                          </Button>
+                          <Button
+                            size='sm'
+                            variant='outline'
+                            onClick={() =>
+                              actionMutation.mutate({
+                                id: alert.id,
+                                action: 'silence',
+                              })
+                            }
+                          >
+                            {t('Silence 1 hour')}
+                          </Button>
+                          <Button
+                            size='sm'
+                            variant='secondary'
+                            onClick={() =>
+                              actionMutation.mutate({
+                                id: alert.id,
+                                action: 'resolve',
+                              })
+                            }
+                          >
+                            {t('Resolve')}
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </TableCell>
+                </TableRow>
+              )
+            })}
+          </TableBody>
+        </Table>
       </CardContent>
     </Card>
   )
