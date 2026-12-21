@@ -160,7 +160,7 @@ func (r *GeneralOpenAIRequest) GetTokenCountMeta() *types.TokenCountMeta {
 						if img := m.GetImageMedia(); img != nil {
 							meta.Detail = img.Detail
 						}
-					case ContentTypeInputAudio:
+					case ContentTypeInputAudio, ContentTypeAudioUrl:
 						meta.FileType = types.FileTypeAudio
 					case ContentTypeFile:
 						meta.FileType = types.FileTypeFile
@@ -323,13 +323,18 @@ func (m *MediaContent) GetImageMedia() *MessageImageUrl {
 
 func (m *MediaContent) GetInputAudio() *MessageInputAudio {
 	if m.InputAudio != nil {
-		if _, ok := m.InputAudio.(*MessageInputAudio); ok {
-			return m.InputAudio.(*MessageInputAudio)
+		if audio, ok := m.InputAudio.(*MessageInputAudio); ok {
+			return audio
+		}
+		if audio, ok := m.InputAudio.(MessageInputAudio); ok {
+			return &audio
 		}
 		if itemMap, ok := m.InputAudio.(map[string]any); ok {
 			out := &MessageInputAudio{
-				Data:   common.Interface2String(itemMap["data"]),
-				Format: common.Interface2String(itemMap["format"]),
+				Data:     common.Interface2String(itemMap["data"]),
+				Format:   common.Interface2String(itemMap["format"]),
+				AudioUrl: common.Interface2String(itemMap["audio_url"]),
+				FileId:   common.Interface2String(itemMap["file_id"]),
 			}
 			return out
 		}
@@ -377,16 +382,22 @@ func (m *MediaContent) ToFileSource() types.FileSource {
 			return nil
 		}
 		return types.NewFileSourceFromData(img.Url, img.MimeType)
-	case ContentTypeInputAudio:
+	case ContentTypeInputAudio, ContentTypeAudioUrl:
 		audio := m.GetInputAudio()
-		if audio == nil || audio.Data == "" {
+		if audio == nil {
 			return nil
 		}
-		mimeType := ""
-		if audio.Format != "" {
-			mimeType = "audio/" + audio.Format
+		if audio.Data != "" {
+			mimeType := ""
+			if audio.Format != "" {
+				mimeType = "audio/" + audio.Format
+			}
+			return types.NewFileSourceFromData(audio.Data, mimeType)
 		}
-		return types.NewFileSourceFromData(audio.Data, mimeType)
+		if audio.AudioUrl != "" {
+			return types.NewFileSourceFromData(audio.AudioUrl, "")
+		}
+		return nil
 	case ContentTypeFile:
 		file := m.GetFile()
 		if file == nil || file.FileData == "" {
@@ -414,8 +425,62 @@ func (m *MessageImageUrl) IsRemoteImage() bool {
 }
 
 type MessageInputAudio struct {
-	Data   string `json:"data"` //base64
-	Format string `json:"format"`
+	Data     string `json:"data,omitempty"` //base64
+	Format   string `json:"format,omitempty"`
+	AudioUrl string `json:"audio_url,omitempty"`
+	FileId   string `json:"file_id,omitempty"`
+}
+
+func extractAudioURLValue(raw interface{}, audio *MessageInputAudio) {
+	switch v := raw.(type) {
+	case string:
+		if audio.AudioUrl == "" {
+			audio.AudioUrl = v
+		}
+	case map[string]interface{}:
+		if audio.AudioUrl == "" {
+			audio.AudioUrl, _ = v["url"].(string)
+		}
+		if audio.AudioUrl == "" {
+			audio.AudioUrl, _ = v["audio_url"].(string)
+		}
+		if audio.Data == "" {
+			audio.Data, _ = v["data"].(string)
+		}
+		if audio.Format == "" {
+			audio.Format, _ = v["format"].(string)
+		}
+		if audio.FileId == "" {
+			audio.FileId, _ = v["file_id"].(string)
+		}
+	}
+}
+
+func parseInputAudioContentItem(contentItem map[string]interface{}) *MessageInputAudio {
+	audio := &MessageInputAudio{}
+	if audioData, ok := contentItem["input_audio"].(map[string]interface{}); ok {
+		audio.Data, _ = audioData["data"].(string)
+		audio.Format, _ = audioData["format"].(string)
+		audio.FileId, _ = audioData["file_id"].(string)
+		extractAudioURLValue(audioData["audio_url"], audio)
+		if audio.AudioUrl == "" {
+			audio.AudioUrl, _ = audioData["url"].(string)
+		}
+	}
+	extractAudioURLValue(contentItem["audio_url"], audio)
+	if audio.FileId == "" {
+		audio.FileId, _ = contentItem["file_id"].(string)
+	}
+	if audio.Data == "" {
+		audio.Data, _ = contentItem["data"].(string)
+	}
+	if audio.Format == "" {
+		audio.Format, _ = contentItem["format"].(string)
+	}
+	if audio.Data == "" && audio.AudioUrl == "" && audio.FileId == "" {
+		return nil
+	}
+	return audio
 }
 
 type MessageFile struct {
@@ -434,7 +499,7 @@ const (
 	ContentTypeInputAudio = "input_audio"
 	ContentTypeFile       = "file"
 	ContentTypeVideoUrl   = "video_url" // 阿里百炼视频识别
-	//ContentTypeAudioUrl   = "audio_url"
+	ContentTypeAudioUrl   = "audio_url"
 )
 
 func (m *Message) GetReasoningContent() string {
@@ -596,20 +661,12 @@ func (m *Message) ParseContent() []MediaContent {
 				ImageUrl: temp,
 			})
 
-		case ContentTypeInputAudio:
-			if audioData, ok := contentItem["input_audio"].(map[string]interface{}); ok {
-				data, ok1 := audioData["data"].(string)
-				format, ok2 := audioData["format"].(string)
-				if ok1 && ok2 {
-					temp := &MessageInputAudio{
-						Data:   data,
-						Format: format,
-					}
-					contentList = append(contentList, MediaContent{
-						Type:       ContentTypeInputAudio,
-						InputAudio: temp,
-					})
-				}
+		case ContentTypeInputAudio, ContentTypeAudioUrl:
+			if temp := parseInputAudioContentItem(contentItem); temp != nil {
+				contentList = append(contentList, MediaContent{
+					Type:       ContentTypeInputAudio,
+					InputAudio: temp,
+				})
 			}
 		case ContentTypeFile:
 			if fileData, ok := contentItem["file"].(map[string]interface{}); ok {
@@ -769,20 +826,12 @@ func (m *Message) ParseContent() []MediaContent {
 					ImageUrl: temp,
 				})
 
-			case ContentTypeInputAudio:
-				if audioData, ok := contentItem["input_audio"].(map[string]interface{}); ok {
-					data, ok1 := audioData["data"].(string)
-					format, ok2 := audioData["format"].(string)
-					if ok1 && ok2 {
-						temp := &MessageInputAudio{
-							Data:   data,
-							Format: format,
-						}
-						contentList = append(contentList, MediaContent{
-							Type:       ContentTypeInputAudio,
-							InputAudio: temp,
-						})
-					}
+			case ContentTypeInputAudio, ContentTypeAudioUrl:
+				if temp := parseInputAudioContentItem(contentItem); temp != nil {
+					contentList = append(contentList, MediaContent{
+						Type:       ContentTypeInputAudio,
+						InputAudio: temp,
+					})
 				}
 			case ContentTypeFile:
 				if fileData, ok := contentItem["file"].(map[string]interface{}); ok {
@@ -904,6 +953,13 @@ func (r *OpenAIResponsesRequest) GetTokenCountMeta() *types.TokenCountMeta {
 						Source:   types.NewFileSourceFromData(input.FileUrl, ""),
 					})
 				}
+			} else if input.Type == "input_audio" {
+				if input.AudioUrl != "" {
+					fileMeta = append(fileMeta, &types.FileMeta{
+						FileType: types.FileTypeAudio,
+						Source:   types.NewFileSourceFromData(input.AudioUrl, ""),
+					})
+				}
 			} else {
 				texts = append(texts, input.Text)
 			}
@@ -977,6 +1033,7 @@ type MediaInput struct {
 	Text     string `json:"text,omitempty"`
 	FileUrl  string `json:"file_url,omitempty"`
 	ImageUrl string `json:"image_url,omitempty"`
+	AudioUrl string `json:"audio_url,omitempty"`
 	Detail   string `json:"detail,omitempty"` // 仅 input_image 有效
 }
 
@@ -1063,6 +1120,17 @@ func (r *OpenAIResponsesRequest) ParseInput() []MediaInput {
 							}
 						}
 						mediaInputs = append(mediaInputs, MediaInput{Type: "input_file", FileUrl: fileUrl})
+					case "input_audio":
+						var audioUrl string
+						switch v := item["audio_url"].(type) {
+						case string:
+							audioUrl = v
+						case map[string]any:
+							if url, ok := v["url"].(string); ok {
+								audioUrl = url
+							}
+						}
+						mediaInputs = append(mediaInputs, MediaInput{Type: "input_audio", AudioUrl: audioUrl})
 					}
 				}
 			}

@@ -254,8 +254,9 @@ func EstimateRequestToken(c *gin.Context, meta *types.TokenCountMeta, info *rela
 			continue
 		}
 
-		// 如果文件类型未知且需要获取，通过 MIME 类型检测
-		if file.FileType == "" || (file.Source.IsURL() && shouldFetchFiles) {
+		// 如果文件类型未知且需要获取，通过 MIME 类型检测；
+		// 已知的音频类型采用固定 token 估算，不强制拉取远程音频 URL，避免外链不可达时阻断转发
+		if file.FileType == "" || (file.FileType != types.FileTypeAudio && file.Source.IsURL() && shouldFetchFiles) {
 			// 注意：这里我们直接调用 LoadFileSource 而不是 GetMimeType
 			// 因为 GetMimeType 内部可能会调用 GetFileTypeFromUrl (HEAD 请求)
 			// 而我们这里既然要计算 token，通常需要完整数据

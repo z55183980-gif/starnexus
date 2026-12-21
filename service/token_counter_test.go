@@ -1,10 +1,15 @@
 package service
 
 import (
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/types"
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
 
@@ -34,4 +39,42 @@ func TestCountTextTokenFastEstimateThreshold(t *testing.T) {
 	constant.TokenizerFastEstimateBytes = 0
 	exactLarge := getTokenNum(getTokenEncoder("gpt-6.3-astra"), largeProse)
 	require.Equal(t, exactLarge, CountTextToken(largeProse, "gpt-6.3-astra"))
+}
+
+func TestEstimateRequestTokenSkipsRemoteAudioURLFetch(t *testing.T) {
+	InitTokenEncoders()
+	prevCountToken := constant.CountToken
+	prevGetMediaToken := constant.GetMediaToken
+	prevGetMediaTokenNotStream := constant.GetMediaTokenNotStream
+	t.Cleanup(func() {
+		constant.CountToken = prevCountToken
+		constant.GetMediaToken = prevGetMediaToken
+		constant.GetMediaTokenNotStream = prevGetMediaTokenNotStream
+	})
+
+	constant.CountToken = true
+	constant.GetMediaToken = true
+	constant.GetMediaTokenNotStream = true
+
+	gin.SetMode(gin.TestMode)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	common.SetContextKey(c, constant.ContextKeyOriginalModel, "gpt-6.3-astra")
+
+	info := &relaycommon.RelayInfo{
+		RelayFormat: types.RelayFormatOpenAIResponses,
+		IsStream:    true,
+	}
+	meta := &types.TokenCountMeta{
+		CombineText: "describe this audio",
+		Files: []*types.FileMeta{
+			{
+				FileType: types.FileTypeAudio,
+				Source:   types.NewFileSourceFromData("http://127.0.0.1:1/unreachable.mp3", ""),
+			},
+		},
+	}
+
+	tokens, err := EstimateRequestToken(c, meta, info)
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, tokens, 256)
 }

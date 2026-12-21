@@ -232,7 +232,7 @@ func responsesContentPartsToChatContent(parts []any) (any, error) {
 			onlyText = false
 			chatParts = append(chatParts, map[string]any{
 				"type":        dto.ContentTypeInputAudio,
-				"input_audio": responsesPartPayload(part, "input_audio"),
+				"input_audio": responsesAudioPartToChatInputAudio(part),
 			})
 		case "input_video":
 			onlyText = false
@@ -423,6 +423,57 @@ func responsesFilePartToChatFile(part map[string]any) any {
 		return part
 	}
 	return file
+}
+
+func responsesAudioPartToChatInputAudio(part map[string]any) any {
+	if inputAudio, ok := part["input_audio"]; ok {
+		return inputAudio
+	}
+	audioURL := strings.TrimSpace(common.Interface2String(part["audio_url"]))
+	if audioURL != "" && strings.HasPrefix(strings.ToLower(audioURL), "data:") {
+		if commaIdx := strings.IndexByte(audioURL, ','); commaIdx > len("data:") {
+			meta := strings.ToLower(audioURL[len("data:"):commaIdx])
+			payload := strings.TrimSpace(audioURL[commaIdx+1:])
+			mimePart := meta
+			if semiIdx := strings.IndexByte(meta, ';'); semiIdx >= 0 {
+				mimePart = meta[:semiIdx]
+			}
+			format := responsesAudioMIMEToChatFormat(mimePart)
+			if payload != "" && format != "" {
+				return map[string]any{
+					"data":   payload,
+					"format": format,
+				}
+			}
+		}
+	}
+	return responsesPartPayload(part, "input_audio")
+}
+
+func responsesAudioMIMEToChatFormat(mime string) string {
+	switch strings.ToLower(strings.TrimSpace(mime)) {
+	case "audio/mpeg", "audio/mp3":
+		return "mp3"
+	case "audio/wav", "audio/x-wav", "audio/wave":
+		return "wav"
+	case "audio/mp4", "audio/m4a", "audio/x-m4a":
+		return "m4a"
+	case "audio/ogg", "audio/opus":
+		return "ogg"
+	case "audio/webm":
+		return "webm"
+	case "audio/flac":
+		return "flac"
+	case "audio/aac":
+		return "aac"
+	case "audio/pcm":
+		return "pcm"
+	default:
+		if strings.HasPrefix(mime, "audio/") {
+			return strings.TrimPrefix(mime, "audio/")
+		}
+		return ""
+	}
 }
 
 func responsesVideoPartToChatVideoURL(part map[string]any) any {

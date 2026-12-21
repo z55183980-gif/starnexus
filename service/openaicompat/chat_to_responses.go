@@ -11,6 +11,172 @@ import (
 	"github.com/samber/lo"
 )
 
+func normalizeChatAudioMIMEType(format string) string {
+	normalized := strings.ToLower(strings.TrimSpace(format))
+	normalized = strings.TrimPrefix(normalized, ".")
+	if normalized == "" {
+		return "audio/mpeg"
+	}
+	if strings.HasPrefix(normalized, "audio/") {
+		switch normalized {
+		case "audio/mp3":
+			return "audio/mpeg"
+		case "audio/x-wav", "audio/wave":
+			return "audio/wav"
+		case "audio/m4a", "audio/x-m4a":
+			return "audio/mp4"
+		default:
+			return normalized
+		}
+	}
+	switch normalized {
+	case "mp3", "mpeg":
+		return "audio/mpeg"
+	case "wav", "wave":
+		return "audio/wav"
+	case "m4a", "mp4":
+		return "audio/mp4"
+	case "ogg", "oga", "opus":
+		return "audio/ogg"
+	case "webm":
+		return "audio/webm"
+	case "flac":
+		return "audio/flac"
+	case "aac":
+		return "audio/aac"
+	case "pcm", "pcm16":
+		return "audio/pcm"
+	default:
+		return "audio/" + normalized
+	}
+}
+
+func normalizeAudioDataURL(rawURL string) string {
+	trimmed := strings.TrimSpace(rawURL)
+	if !strings.HasPrefix(strings.ToLower(trimmed), "data:") {
+		return trimmed
+	}
+	commaIdx := strings.IndexByte(trimmed, ',')
+	if commaIdx <= len("data:") {
+		return trimmed
+	}
+	meta := trimmed[len("data:"):commaIdx]
+	rest := trimmed[commaIdx:]
+	semiIdx := strings.IndexByte(meta, ';')
+	mimePart := meta
+	params := ""
+	if semiIdx >= 0 {
+		mimePart = meta[:semiIdx]
+		params = meta[semiIdx:]
+	}
+	canonicalMIME := normalizeChatAudioMIMEType(mimePart)
+	return "data:" + canonicalMIME + params + rest
+}
+
+func convertChatInputAudioToResponsesPart(raw any) map[string]any {
+	var data, format, audioURL, fileID string
+	switch v := raw.(type) {
+	case string:
+		audioURL = strings.TrimSpace(v)
+	case *dto.MessageInputAudio:
+		if v != nil {
+			data = strings.TrimSpace(v.Data)
+			format = strings.TrimSpace(v.Format)
+			audioURL = strings.TrimSpace(v.AudioUrl)
+			fileID = strings.TrimSpace(v.FileId)
+		}
+	case dto.MessageInputAudio:
+		data = strings.TrimSpace(v.Data)
+		format = strings.TrimSpace(v.Format)
+		audioURL = strings.TrimSpace(v.AudioUrl)
+		fileID = strings.TrimSpace(v.FileId)
+	case map[string]any:
+		data = strings.TrimSpace(common.Interface2String(v["data"]))
+		format = strings.TrimSpace(common.Interface2String(v["format"]))
+		audioURL = strings.TrimSpace(common.Interface2String(v["audio_url"]))
+		if audioURL == "" {
+			audioURL = strings.TrimSpace(common.Interface2String(v["url"]))
+		}
+		fileID = strings.TrimSpace(common.Interface2String(v["file_id"]))
+	}
+
+	if audioURL != "" {
+		return map[string]any{
+			"type":      "input_audio",
+			"audio_url": normalizeAudioDataURL(audioURL),
+		}
+	}
+	if data != "" {
+		lowerData := strings.ToLower(data)
+		if strings.HasPrefix(lowerData, "data:") || strings.HasPrefix(lowerData, "http://") || strings.HasPrefix(lowerData, "https://") {
+			return map[string]any{
+				"type":      "input_audio",
+				"audio_url": normalizeAudioDataURL(data),
+			}
+		}
+		mimeType := normalizeChatAudioMIMEType(format)
+		return map[string]any{
+			"type":      "input_audio",
+			"audio_url": fmt.Sprintf("data:%s;base64,%s", mimeType, data),
+		}
+	}
+	if fileID != "" {
+		return map[string]any{
+			"type":    "input_audio",
+			"file_id": fileID,
+		}
+	}
+	return map[string]any{
+		"type":        "input_audio",
+		"input_audio": raw,
+	}
+}
+
+func convertChatFileToResponsesPart(raw any) map[string]any {
+	part := map[string]any{
+		"type": "input_file",
+	}
+	switch v := raw.(type) {
+	case *dto.MessageFile:
+		if v != nil {
+			if strings.TrimSpace(v.FileId) != "" {
+				part["file_id"] = strings.TrimSpace(v.FileId)
+			}
+			if strings.TrimSpace(v.FileName) != "" {
+				part["filename"] = strings.TrimSpace(v.FileName)
+			}
+			if strings.TrimSpace(v.FileData) != "" {
+				part["file_data"] = strings.TrimSpace(v.FileData)
+			}
+		}
+	case dto.MessageFile:
+		if strings.TrimSpace(v.FileId) != "" {
+			part["file_id"] = strings.TrimSpace(v.FileId)
+		}
+		if strings.TrimSpace(v.FileName) != "" {
+			part["filename"] = strings.TrimSpace(v.FileName)
+		}
+		if strings.TrimSpace(v.FileData) != "" {
+			part["file_data"] = strings.TrimSpace(v.FileData)
+		}
+	case map[string]any:
+		for _, key := range []string{"file_id", "filename", "file_data", "file_url"} {
+			if val := strings.TrimSpace(common.Interface2String(v[key])); val != "" {
+				part[key] = val
+			}
+		}
+		if _, ok := part["filename"]; !ok {
+			if val := strings.TrimSpace(common.Interface2String(v["file_name"])); val != "" {
+				part["filename"] = val
+			}
+		}
+	}
+	if len(part) == 1 && raw != nil {
+		part["file"] = raw
+	}
+	return part
+}
+
 func normalizeChatImageURLToString(v any) any {
 	switch vv := v.(type) {
 	case string:
@@ -228,16 +394,10 @@ func ChatCompletionsRequestToResponsesRequest(req *dto.GeneralOpenAIRequest) (*d
 					"type":      "input_image",
 					"image_url": normalizeChatImageURLToString(part.ImageUrl),
 				})
-			case dto.ContentTypeInputAudio:
-				contentParts = append(contentParts, map[string]any{
-					"type":        "input_audio",
-					"input_audio": part.InputAudio,
-				})
+			case dto.ContentTypeInputAudio, dto.ContentTypeAudioUrl:
+				contentParts = append(contentParts, convertChatInputAudioToResponsesPart(part.InputAudio))
 			case dto.ContentTypeFile:
-				contentParts = append(contentParts, map[string]any{
-					"type": "input_file",
-					"file": part.File,
-				})
+				contentParts = append(contentParts, convertChatFileToResponsesPart(part.File))
 			case dto.ContentTypeVideoUrl:
 				contentParts = append(contentParts, map[string]any{
 					"type":      "input_video",

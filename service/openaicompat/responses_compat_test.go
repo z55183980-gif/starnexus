@@ -243,3 +243,92 @@ func TestChatCompletionsStreamChunkToResponsesEvents(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(body), `"response.completed"`)
 }
+
+func TestChatCompletionsRequestToResponsesConvertsInputAudioAndFile(t *testing.T) {
+	t.Parallel()
+	var req dto.GeneralOpenAIRequest
+	require.NoError(t, common.UnmarshalJsonStr(`{
+		"model":"gpt-6.3-astra",
+		"messages":[{
+			"role":"user",
+			"content":[
+				{"type":"text","text":"describe audio"},
+				{"type":"input_audio","input_audio":{"data":"SUQzBAAA","format":"mp3"}},
+				{"type":"input_audio","input_audio":{"data":"UklGRgAA","format":"wav"}},
+				{"type":"input_audio","input_audio":{"data":"data:audio/mp3;base64,SUQzBAAA"}},
+				{"type":"input_audio","file_id":"file-audio-123"},
+				{"type":"audio_url","audio_url":{"url":"data:audio/mp3;base64,SUQzBAAA"}},
+				{"type":"audio_url","audio_url":"https://example.com/clip.mp3"},
+				{"type":"file","file":{"filename":"note.pdf","file_data":"data:application/pdf;base64,JVBERi0="}},
+				{"type":"file","file":{"file_id":"file-doc-456"}}
+			]
+		}]
+	}`, &req))
+
+	converted, err := ChatCompletionsRequestToResponsesRequest(&req)
+	require.NoError(t, err)
+
+	content := gjson.GetBytes(converted.Input, "0.content")
+	require.Equal(t, int64(9), content.Get("#").Int())
+
+	// Standard mp3 -> audio_url with canonical audio/mpeg MIME
+	require.Equal(t, "input_audio", content.Get("1.type").String())
+	require.Equal(t, "data:audio/mpeg;base64,SUQzBAAA", content.Get("1.audio_url").String())
+	require.False(t, content.Get("1.input_audio").Exists())
+
+	// Standard wav -> audio_url with audio/wav MIME
+	require.Equal(t, "input_audio", content.Get("2.type").String())
+	require.Equal(t, "data:audio/wav;base64,UklGRgAA", content.Get("2.audio_url").String())
+
+	// Inline data:audio/mp3 data URL without explicit format -> normalized to data:audio/mpeg
+	require.Equal(t, "input_audio", content.Get("3.type").String())
+	require.Equal(t, "data:audio/mpeg;base64,SUQzBAAA", content.Get("3.audio_url").String())
+
+	// file_id passthrough on input_audio
+	require.Equal(t, "input_audio", content.Get("4.type").String())
+	require.Equal(t, "file-audio-123", content.Get("4.file_id").String())
+
+	// Non-standard audio_url object and string -> normalized Responses input_audio
+	require.Equal(t, "input_audio", content.Get("5.type").String())
+	require.Equal(t, "data:audio/mpeg;base64,SUQzBAAA", content.Get("5.audio_url").String())
+
+	require.Equal(t, "input_audio", content.Get("6.type").String())
+	require.Equal(t, "https://example.com/clip.mp3", content.Get("6.audio_url").String())
+
+	// input_file flattened fields
+	require.Equal(t, "input_file", content.Get("7.type").String())
+	require.Equal(t, "note.pdf", content.Get("7.filename").String())
+	require.Equal(t, "data:application/pdf;base64,JVBERi0=", content.Get("7.file_data").String())
+	require.False(t, content.Get("7.file").Exists())
+
+	require.Equal(t, "input_file", content.Get("8.type").String())
+	require.Equal(t, "file-doc-456", content.Get("8.file_id").String())
+	require.False(t, content.Get("8.file").Exists())
+}
+
+func TestResponsesRequestToChatCompletionsConvertsInputAudioDataURL(t *testing.T) {
+	t.Parallel()
+	req := &dto.OpenAIResponsesRequest{
+		Model: "gpt-6.3-astra",
+		Input: []byte(`[{
+			"role":"user",
+			"content":[
+				{"type":"input_text","text":"listen"},
+				{"type":"input_audio","audio_url":"data:audio/mpeg;base64,SUQzBAAA"},
+				{"type":"input_audio","audio_url":"data:audio/wav;base64,UklGRgAA"}
+			]
+		}]`),
+	}
+
+	got, err := ResponsesRequestToChatCompletionsRequest(req)
+	require.NoError(t, err)
+	require.Len(t, got.Messages, 1)
+
+	raw, err := common.Marshal(got.Messages[0].Content)
+	require.NoError(t, err)
+	require.Equal(t, "input_audio", gjson.GetBytes(raw, "1.type").String())
+	require.Equal(t, "SUQzBAAA", gjson.GetBytes(raw, "1.input_audio.data").String())
+	require.Equal(t, "mp3", gjson.GetBytes(raw, "1.input_audio.format").String())
+	require.Equal(t, "UklGRgAA", gjson.GetBytes(raw, "2.input_audio.data").String())
+	require.Equal(t, "wav", gjson.GetBytes(raw, "2.input_audio.format").String())
+}
