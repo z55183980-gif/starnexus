@@ -90,7 +90,12 @@ function defaultTestModel(account: UpstreamAccount, models: string[]) {
   const preferred =
     account.platform === 'openai'
       ? ['gpt-5.4', 'codex-auto-review']
-      : ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-sonnet-4-5-20250929']
+      : [
+          'claude-haiku-5-5',
+          'claude-sonnet-5-6',
+          'claude-sonnet-5-5',
+          'claude-sonnet-4-5-20250929',
+        ]
   return preferred.find((model) => models.includes(model)) || models[0] || ''
 }
 
